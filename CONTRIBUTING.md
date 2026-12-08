@@ -72,6 +72,10 @@ Lines that depend on the package manager (the Dockerfile's install step, CI setu
 
 If a feature adds a dependency with an install script, decide whether it may run for pnpm (which stops the install otherwise) with `pnpmAllowBuilds` in `template.json`, e.g. `"pnpmAllowBuilds": { "mongodb-memory-server": false }`.
 
+`*` in a path matches one folder, e.g. `"services/*/tests/"`. Every `package.json` in the project (including npm workspaces) has switched-off features' dependencies and scripts removed.
+
+Template-wide settings in `template.json`: `minNode` (the CLI warns about older Node.js versions), `packageManagers` (if not all are supported yet), `brokers` (microservices: blocks marked `@feature broker-<name>` are kept for the chosen one) and `secrets` (always generated into `.env`).
+
 A file listed under two features (like `tests/auth.test.js`, which is in `tests/`) is only kept when both are on. `secrets` are filled into the generated `.env` with random values. The template's name (e.g. `basic-backend`) is replaced by the project's name everywhere. `.gitignore` is stored as `_gitignore`, because npm won't publish a file called `.gitignore`.
 
 ### Adding a feature

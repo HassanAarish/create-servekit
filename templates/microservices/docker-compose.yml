@@ -1,0 +1,89 @@
+# Everything in one command:  docker compose up --build
+# Only the gateway is published (http://localhost:3000); the other services are reachable
+# only inside this network. RabbitMQ's management UI: http://localhost:15672 (guest/guest).
+services:
+  gateway:
+    build: { context: ., args: { SERVICE: gateway } }
+    env_file: .env
+    environment:
+      NODE_ENV: production # overrides .env, which is set up for running on your machine
+      AUTH_URL: http://auth:3001
+      NOTES_URL: http://notes:3002
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/v1/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    depends_on:
+      auth: { condition: service_healthy }
+      notes: { condition: service_healthy }
+    restart: unless-stopped
+
+  auth:
+    build: { context: ., args: { SERVICE: auth } }
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      AUTH_MONGO_URI: mongodb://mongo:27017/microservices-backend-auth
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3001/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    depends_on:
+      mongo: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    restart: unless-stopped
+
+  notes:
+    build: { context: ., args: { SERVICE: notes } }
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      NOTES_MONGO_URI: mongodb://mongo:27017/microservices-backend-notes
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3002/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    depends_on:
+      mongo: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    restart: unless-stopped
+
+  # One MongoDB server for local development, with a separate database per service.
+  # In production, give each service its own server (or cluster) when it needs one.
+  mongo:
+    image: mongo:8
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  mongo-data:
+  rabbitmq-data:

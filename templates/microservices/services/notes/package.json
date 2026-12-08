@@ -1,0 +1,17 @@
+{
+  "name": "@microservices-backend/notes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file-if-exists=../../.env src/server.js",
+    "start": "node --env-file-if-exists=../../.env src/server.js",
+    "test": "NODE_ENV=test node --test --test-concurrency=1 \"tests/**/*.test.js\""
+  },
+  "dependencies": {
+    "@microservices-backend/shared": "^0.1.0",
+    "express": "^5.3.0",
+    "mongoose": "^9.13.2",
+    "zod": "^4.6.7"
+  }
+}

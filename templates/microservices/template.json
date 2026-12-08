@@ -1,0 +1,23 @@
+{
+  "name": "microservices",
+  "label": "Microservices",
+  "hint": "API gateway, auth and an example service, RabbitMQ events",
+  "placeholder": "microservices-backend",
+  "minNode": "22.15",
+  "packageManagers": ["npm"],
+  "brokers": ["rabbitmq"],
+  "secrets": {
+    "JWT_SECRET": 48
+  },
+  "features": {
+    "tests": {
+      "label": "Tests",
+      "hint": "Node test runner, Supertest, in-memory MongoDB and broker",
+      "default": true,
+      "files": ["packages/*/tests/", "services/*/tests/"],
+      "devDependencies": ["mongodb-memory-server", "supertest"],
+      "scripts": ["test"]
+    }
+  },
+  "exclude": ["template.json"]
+}

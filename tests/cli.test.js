@@ -43,13 +43,12 @@ test("asks every question and uses the answers", async () => {
     prompts.asked.map((q) => q.kind),
     ["text", "select", "multiselect", "confirm", "confirm"],
   );
-  // Microservices is shown but can't be picked yet.
   const types = prompts.asked.find((q) => q.kind === "select").options;
   assert.deepEqual(
     types.map((o) => [o.value, Boolean(o.disabled)]),
     [
       ["basic", false],
-      ["microservices", true],
+      ["microservices", false],
     ],
   );
   // The features question starts with the template's defaults ticked.
@@ -81,10 +80,57 @@ test("Ctrl+C in a question stops without creating anything", async () => {
 
 test("clear errors for unavailable templates and package managers", async () => {
   const prompts = fakePrompts({});
-  await assert.rejects(
-    main(["x1", "--yes", "-t", "microservices"], { prompts, cwd: tmp }),
-    /unavailable template "microservices"/,
-  );
+  await assert.rejects(main(["x1", "--yes", "-t", "graphql"], { prompts, cwd: tmp }), /unavailable template "graphql"/);
   await assert.rejects(main(["x2", "--yes", "-p", "bun"], { prompts, cwd: tmp }), /Unsupported package manager "bun"/);
   assert.ok(!existsSync(path.join(tmp, "x1")) && !existsSync(path.join(tmp, "x2")));
+});
+
+test("microservices asks for the broker, with Kafka shown but not selectable yet", async () => {
+  const prompts = fakePrompts({ text: "platform", multiselect: ["tests"], confirm: false });
+  // select answers "Project type", then "Message broker"
+  const selects = ["microservices", "rabbitmq"];
+  prompts.select = async (opts) => {
+    prompts.asked.push({ kind: "select", ...opts });
+    return selects.shift();
+  };
+  const result = await main([], { prompts, interactive: true, cwd: tmp });
+  const broker = prompts.asked.find((q) => q.message === "Message broker");
+  assert.deepEqual(
+    broker.options.map((o) => [o.value, Boolean(o.disabled)]),
+    [
+      ["rabbitmq", false],
+      ["kafka", true],
+    ],
+  );
+  assert.deepEqual(result.features, ["tests"]);
+  assert.ok(existsSync(path.join(tmp, "platform/services/gateway/src/app.js")));
+});
+
+test("broker and package manager rules", async () => {
+  const warnings = [];
+  const prompts = fakePrompts({});
+  prompts.log.warn = (message) => warnings.push(message);
+  await assert.rejects(
+    main(["k1", "--yes", "-t", "microservices", "-b", "kafka"], { prompts, cwd: tmp }),
+    /unavailable broker "kafka"/,
+  );
+  await assert.rejects(
+    main(["k2", "--yes", "-b", "rabbitmq", "--no-install", "--no-git"], { prompts, cwd: tmp }),
+    /no message broker/,
+  );
+
+  // pnpm (detected from how the CLI was run) falls back to npm for microservices, with a note.
+  const ua = process.env.npm_config_user_agent;
+  process.env.npm_config_user_agent = "pnpm/10.4.1 npm/? node/v22.15.0 linux x64";
+  try {
+    const result = await main(["k3", "--yes", "-t", "microservices", "--no-install", "--no-git"], {
+      prompts,
+      cwd: tmp,
+    });
+    assert.equal(result.packageManager, "npm");
+    assert.ok(warnings.some((w) => /supports npm for now/.test(w)));
+  } finally {
+    if (ua === undefined) delete process.env.npm_config_user_agent;
+    else process.env.npm_config_user_agent = ua;
+  }
 });

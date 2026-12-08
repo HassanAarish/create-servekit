@@ -7,6 +7,22 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
+### Added
+
+- **Microservices template** (`--template microservices`): an API gateway, an auth service and an example notes service, a shared package, MongoDB and RabbitMQ, run with `docker compose up --build`.
+  - The **gateway** is the only public service. It checks the login token once and passes the user on in headers that clients can't fake, forwards each path to its service, rate limits, and combines every service's health.
+  - **RabbitMQ events** on a durable topic exchange, with persistent, confirmed messages and a queue per service and event. Failed handlers are retried 3 times, then parked in a dead-letter queue. Services reconnect by themselves when RabbitMQ restarts.
+  - Example of an event between services: auth publishes `user.registered`, and notes creates a welcome note, idempotently (an upsert backed by a unique index).
+  - npm workspaces, `npm run dev` for all services with live reload and labelled logs, and tests for every service with an in-memory MongoDB and broker.
+- A **message broker** question for the microservices template (`--broker`): RabbitMQ now, Kafka coming soon.
+- CI starts a generated microservices project with Docker Compose and checks that a signup through the gateway creates the welcome note through RabbitMQ.
+
+### Fixed
+
+- The basic template's CI workflow is valid YAML as a file (it had three `cache:` keys, one per package manager, of which the CLI kept one). A test now checks every template YAML and JSON file.
+
 ## [0.1.1] - 2026-12-08
 
 ### Added
@@ -35,6 +51,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, issue forms and a pull request template.
 - A `.env` is created with a random `JWT_SECRET`, dependencies are installed and a git repository is created with a first commit (`--no-install` and `--no-git` turn these off).
 
-[Unreleased]: https://github.com/HassanAarish/create-servekit/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/HassanAarish/create-servekit/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/HassanAarish/create-servekit/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/HassanAarish/create-servekit/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/HassanAarish/create-servekit/releases/tag/v0.1.0

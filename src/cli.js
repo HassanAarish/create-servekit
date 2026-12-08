@@ -11,9 +11,10 @@ const HELP = `
 Usage: npm create servekit@latest [project-name] [-- options]
 
 Options:
-  -t, --template <name>          basic (more coming soon)
+  -t, --template <name>          basic or microservices
   -f, --features <list>          comma-separated: auth,docker,tests  (or "none")
   -p, --package-manager <name>   npm, pnpm or yarn (default: the one you ran this with)
+  -b, --broker <name>            microservices: rabbitmq (kafka coming soon)
   -y, --yes                      use the defaults for anything not given, without asking
       --no-install               don't install dependencies
       --no-git                   don't create a git repository
@@ -29,7 +30,12 @@ Examples:
 
 export const TEMPLATE_CHOICES = [
   { value: "basic", label: "Basic (monolith)", hint: "Express 5 + MongoDB, one deployable app" },
-  { value: "microservices", label: "Microservices", hint: "coming soon", disabled: true },
+  { value: "microservices", label: "Microservices", hint: "API gateway, auth and an example service, with events" },
+];
+
+export const BROKER_CHOICES = [
+  { value: "rabbitmq", label: "RabbitMQ", hint: "retries and dead-letter queues built in" },
+  { value: "kafka", label: "Kafka", hint: "coming soon", disabled: true },
 ];
 
 function parse(argv) {
@@ -41,6 +47,7 @@ function parse(argv) {
       template: { type: "string", short: "t" },
       features: { type: "string", short: "f" },
       "package-manager": { type: "string", short: "p" },
+      broker: { type: "string", short: "b" },
       yes: { type: "boolean", short: "y" },
       install: { type: "boolean" },
       git: { type: "boolean" },
@@ -49,6 +56,15 @@ function parse(argv) {
     },
   });
   return { ...values, packageManager: values["package-manager"], dir: positionals[0] };
+}
+
+/** True if version a is older than b ("22.12.0" vs "22.15"). */
+export function isOlder(a, b) {
+  const [x, y] = [a, b].map((v) => v.split(".").map(Number));
+  for (let i = 0; i < 3; i++) {
+    if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
+  }
+  return false;
 }
 
 /** Runs a command and collects its output. Never throws. */
@@ -118,11 +134,6 @@ export async function main(argv, deps = {}) {
 
   p.intro(pc.bgCyan(pc.black(" create-servekit ")));
 
-  const [major, minor] = process.versions.node.split(".").map(Number);
-  if (major < 22 || (major === 22 && minor < 12)) {
-    p.log.warn(`The generated project needs Node.js 22.12 or newer; you have ${process.versions.node}.`);
-  }
-
   // 1. Project name / folder
   let dir = args.dir;
   if (!dir && interactive) {
@@ -156,6 +167,26 @@ export async function main(argv, deps = {}) {
   const template = await loadTemplate(templateName);
   const allFeatures = Object.entries(template.features);
 
+  const minNode = template.minNode ?? "22.12";
+  if (isOlder(process.versions.node, minNode)) {
+    p.log.warn(`The generated project needs Node.js ${minNode} or newer; you have ${process.versions.node}.`);
+  }
+
+  // 2b. Message broker (microservices)
+  let broker;
+  if (template.brokers) {
+    broker = args.broker;
+    if (!broker && interactive) {
+      broker = ensure(await p.select({ message: "Message broker", options: BROKER_CHOICES, initialValue: "rabbitmq" }));
+    }
+    broker ||= template.brokers[0];
+    if (!template.brokers.includes(broker)) {
+      throw new Error(`Unknown or unavailable broker "${broker}". Available: ${template.brokers.join(", ")}`);
+    }
+  } else if (args.broker) {
+    throw new Error(`The ${templateName} template has no message broker; --broker is for microservices.`);
+  }
+
   // 3. Features
   let features;
   if (args.features !== undefined) {
@@ -178,7 +209,13 @@ export async function main(argv, deps = {}) {
   }
 
   // 4. Package manager, install and git
-  const packageManager = await resolvePackageManager(args.packageManager, p);
+  let packageManager = await resolvePackageManager(args.packageManager, p);
+  if (template.packageManagers && !template.packageManagers.includes(packageManager.name)) {
+    p.log.warn(
+      `The ${templateName} template supports ${template.packageManagers.join(", ")} for now, so the project uses npm.`,
+    );
+    packageManager = { name: "npm" };
+  }
   const pm = commands(packageManager.name);
   let install = args.install;
   if (install === undefined) {
@@ -194,7 +231,7 @@ export async function main(argv, deps = {}) {
   spinner.start(`Creating ${projectName}`);
   let result;
   try {
-    result = await scaffold({ targetDir, projectName, template: templateName, features, packageManager });
+    result = await scaffold({ targetDir, projectName, template: templateName, features, packageManager, broker });
   } catch (error) {
     spinner.stop("Couldn't create the project", 1);
     throw error;
@@ -230,13 +267,24 @@ export async function main(argv, deps = {}) {
     }
   }
 
-  const steps = [
-    `cd ${shownDir}`,
-    ...(install ? [] : [pm.install]),
-    "# check MONGO_URI in .env (it points to a local MongoDB)",
-    ...(result.features.includes("auth") ? ["# JWT_SECRET in .env was generated for you"] : []),
-    pm.run("dev"),
-  ];
+  const steps =
+    templateName === "microservices"
+      ? [
+          `cd ${shownDir}`,
+          "docker compose up --build   # run everything",
+          "",
+          "# or, to develop:",
+          ...(install ? [] : [pm.install]),
+          `${pm.run("infra")}            # MongoDB + RabbitMQ`,
+          `${pm.run("dev")}              # all services, live reload`,
+        ]
+      : [
+          `cd ${shownDir}`,
+          ...(install ? [] : [pm.install]),
+          "# check MONGO_URI in .env (it points to a local MongoDB)",
+          ...(result.features.includes("auth") ? ["# JWT_SECRET in .env was generated for you"] : []),
+          pm.run("dev"),
+        ];
   p.note(steps.join("\n"), "Next steps");
   p.outro(`Done. The API will run at ${pc.cyan("http://localhost:3000/api/v1/health")}`);
   return result;

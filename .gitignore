@@ -1,2 +1,4 @@
 node_modules
 *.log
+# installed while working on a template; generated projects get their own
+templates/*/package-lock.json
