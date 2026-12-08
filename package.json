@@ -1,6 +1,6 @@
 {
   "name": "create-servekit",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Create a production-ready Node.js backend in seconds: Express 5, MongoDB, JWT auth, Docker and tests. Pick the features you need.",
   "type": "module",
   "bin": {
