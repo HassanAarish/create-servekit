@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
-import { csv, loadEnv, required } from "../src/index.js";
+import { csv, loadEnv, required } from "../src/env.js";
 
 const shape = { PORT: z.coerce.number().default(3000), DB_URI: required("DB_URI is required"), ORIGINS: csv };
 

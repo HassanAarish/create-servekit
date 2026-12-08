@@ -1,6 +1,11 @@
 # microservices-backend
 
+<!-- @feature broker-rabbitmq -->
 Node.js microservices: an **API gateway**, an **auth** service and an example **notes** service, each with its own MongoDB database, talking through **RabbitMQ** events.
+<!-- @end -->
+<!-- @feature broker-kafka -->
+Node.js microservices: an **API gateway**, an **auth** service and an example **notes** service, each with its own MongoDB database, talking through **Kafka** events.
+<!-- @end -->
 
 ```
                     ┌──────────────┐  /api/v1/auth/*   ┌──────────┐
@@ -9,7 +14,7 @@ Node.js microservices: an **API gateway**, an **auth** service and an example **
                     │ rate limits  │  /api/v1/notes/*  ┌────┴─────┐
                     └──────────────┘ ────────────────▶ │  notes   │──▶ MongoDB (notes)
                                                        └────▲─────┘
-                       auth ── "user.registered" ──▶ RabbitMQ ─┘
+                       auth ── "user.registered" ──▶  broker  ─┘
 ```
 
 ## Quick start
@@ -17,7 +22,7 @@ Node.js microservices: an **API gateway**, an **auth** service and an example **
 Requires Node.js 22.15+ and Docker.
 
 ```bash
-docker compose up --build       # everything: gateway, services, MongoDB and RabbitMQ
+docker compose up --build       # everything: gateway, services, MongoDB and the broker
 ```
 
 Then try it:
@@ -30,20 +35,25 @@ curl -s localhost:3000/api/v1/notes -H "authorization: Bearer <token>"
 # → a "Welcome, Ada!" note, created by the notes service from the user.registered event
 ```
 
+<!-- @feature broker-rabbitmq -->
 RabbitMQ's management UI is at http://localhost:15672 (guest / guest): you'll see the `events` exchange and each service's queues.
+<!-- @end -->
+<!-- @feature broker-kafka -->
+Kafka is reachable from your machine on `localhost:9094`. Its data starts fresh after `docker compose down`.
+<!-- @end -->
 
 ### Developing
 
 ```bash
 npm install
 cp .env.example .env            # only if there's no .env yet; set JWT_SECRET
-npm run infra                   # MongoDB and RabbitMQ in Docker
+npm run infra                   # MongoDB and the message broker in Docker
 npm run dev                     # all services, restarting on changes, with labelled logs
 ```
 <!-- @feature tests -->
 
 ```bash
-npm test                        # every service's tests: no MongoDB or RabbitMQ needed
+npm test                        # every service's tests: no MongoDB or broker needed
 ```
 <!-- @end -->
 
@@ -53,6 +63,8 @@ npm test                        # every service's tests: no MongoDB or RabbitMQ 
 - **Each service owns its data.** auth and notes have separate databases. Services never read each other's databases: they call each other's APIs, or react to events.
 - **Events, not direct calls, for side effects.** When someone signs up, auth publishes `user.registered`. notes reacts by creating a welcome note. auth doesn't know or care who listens, so new services can react to the same event without changing auth.
 - **One request ID end to end.** The gateway gives every request an ID (`X-Request-Id`) and passes it on, so you can follow a request through every service's logs.
+
+<!-- @feature broker-rabbitmq -->
 
 ## RabbitMQ: what happens to an event
 
@@ -64,15 +76,31 @@ npm test                        # every service's tests: no MongoDB or RabbitMQ 
 
 The code is in `packages/shared/src/broker.js`. Event names and payloads are listed in `packages/shared/src/events.js`.
 
+<!-- @end -->
+<!-- @feature broker-kafka -->
+
+## Kafka: what happens to an event
+
+- Each event has its own topic, named after it (`user.registered`). Topics for every event in `packages/shared/src/events.js` are created on startup.
+- Each service is its own consumer group, so every service gets every event, and several instances of one service share the topic's partitions. Events published with the same key (auth uses the user's ID) stay in order.
+- The producer is idempotent and waits for Kafka to store each event before `publish()` returns.
+- Offsets are committed only after the handler succeeds. **If a handler fails, it's retried** after 5 seconds, up to 3 attempts in all. Then the event is written to a **dead-letter topic** (`user.registered.notes.dead`) and the service moves on. While an event is being retried, later events on the same partition wait, which keeps them in order.
+- Delivery is **at least once**: a handler can see an event twice, so handlers must be idempotent. The welcome note uses an upsert, backed by a unique index.
+- A new service starts from the oldest event the first time it runs, then continues where it left off.
+
+The code is in `packages/shared/src/kafka.js`. Event names and payloads are listed in `packages/shared/src/events.js`.
+
+<!-- @end -->
+
 ## Project structure
 
 ```
-packages/shared/      used by every service: config, logging, errors, MongoDB, RabbitMQ, app setup
+packages/shared/      used by every service: config, logging, errors, MongoDB, the broker client, app setup
 services/gateway/     routing, login tokens, CORS, rate limits, combined health check
 services/auth/        users, signup, login; publishes user.registered
 services/notes/       example service: notes CRUD; consumes user.registered
 scripts/dev.js        npm run dev
-docker-compose.yml    all services, MongoDB and RabbitMQ
+docker-compose.yml    all services, MongoDB and the message broker
 Dockerfile            builds any service: --build-arg SERVICE=<name>
 ```
 
@@ -103,9 +131,19 @@ Through the gateway, on port 3000. Every response has the same shape: `{ success
 
 ## Going further
 
-- **Guaranteed events:** if RabbitMQ is down at the moment someone signs up, the account is created but `user.registered` is only logged as an error. For guaranteed delivery, save events in the same database transaction as the change and publish them afterwards (the "transactional outbox" pattern).
+- **Guaranteed events:** if the broker is down at the moment someone signs up, the account is created but `user.registered` is only logged as an error. For guaranteed delivery, save events in the same database transaction as the change and publish them afterwards (the "transactional outbox" pattern).
+<!-- @feature broker-rabbitmq -->
 - **Dead letters:** look at `*.dead` queues in the management UI. Once the cause is fixed, move the messages back to the main queue (the UI's "Move messages" needs the shovel plugin).
+<!-- @end -->
+<!-- @feature broker-kafka -->
+- **Dead letters:** read `*.dead` topics with any Kafka tool. Once the cause is fixed, publish the events again to their original topic.
+<!-- @end -->
+<!-- @feature broker-rabbitmq -->
 - **Production:** run each service with several instances behind the gateway, give each service its own database server when it needs one, and use a managed RabbitMQ (or a cluster).
+<!-- @end -->
+<!-- @feature broker-kafka -->
+- **Production:** run each service with several instances behind the gateway (up to the number of partitions, 3 by default), give each service its own database server when it needs one, and use a managed Kafka (or a cluster with a replication factor of 3).
+<!-- @end -->
 
 ## Environment variables
 

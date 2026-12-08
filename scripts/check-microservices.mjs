@@ -3,7 +3,7 @@
  * Used by CI after `docker compose up`:  node scripts/check-microservices.mjs http://localhost:3000
  *
  * The welcome note proves the whole event path: auth publishes user.registered to
- * RabbitMQ, and the notes service consumes it.
+ * the message broker, and the notes service consumes it.
  */
 import assert from "node:assert/strict";
 
@@ -49,7 +49,7 @@ for (let i = 0; i < 60 && !welcome; i++) {
 }
 assert.ok(welcome, "no welcome note within 30 seconds: user.registered didn't get from auth to notes");
 assert.equal(welcome.title, "Welcome, Ada!");
-step("user.registered went from auth through RabbitMQ to notes (welcome note created)");
+step("user.registered went from auth through the message broker to notes (welcome note created)");
 
 const spoofed = await call("GET", "/notes", { headers: { "x-user-id": signup.body.data.user.id } });
 assert.equal(spoofed.status, 401);

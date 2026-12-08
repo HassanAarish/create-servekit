@@ -85,7 +85,7 @@ test("clear errors for unavailable templates and package managers", async () => 
   assert.ok(!existsSync(path.join(tmp, "x1")) && !existsSync(path.join(tmp, "x2")));
 });
 
-test("microservices asks for the broker, with Kafka shown but not selectable yet", async () => {
+test("microservices asks for the broker: RabbitMQ or Kafka", async () => {
   const prompts = fakePrompts({ text: "platform", multiselect: ["tests"], confirm: false });
   // select answers "Project type", then "Message broker"
   const selects = ["microservices", "rabbitmq"];
@@ -99,36 +99,39 @@ test("microservices asks for the broker, with Kafka shown but not selectable yet
     broker.options.map((o) => [o.value, Boolean(o.disabled)]),
     [
       ["rabbitmq", false],
-      ["kafka", true],
+      ["kafka", false],
     ],
   );
   assert.deepEqual(result.features, ["tests"]);
   assert.ok(existsSync(path.join(tmp, "platform/services/gateway/src/app.js")));
 });
 
-test("broker and package manager rules", async () => {
-  const warnings = [];
+test("broker rules, and pnpm for microservices", async () => {
   const prompts = fakePrompts({});
-  prompts.log.warn = (message) => warnings.push(message);
   await assert.rejects(
-    main(["k1", "--yes", "-t", "microservices", "-b", "kafka"], { prompts, cwd: tmp }),
-    /unavailable broker "kafka"/,
+    main(["k1", "--yes", "-t", "microservices", "-b", "zeromq"], { prompts, cwd: tmp }),
+    /unavailable broker "zeromq"/,
   );
   await assert.rejects(
-    main(["k2", "--yes", "-b", "rabbitmq", "--no-install", "--no-git"], { prompts, cwd: tmp }),
+    main(["k2", "--yes", "-b", "kafka", "--no-install", "--no-git"], { prompts, cwd: tmp }),
     /no message broker/,
   );
 
-  // pnpm (detected from how the CLI was run) falls back to npm for microservices, with a note.
+  const kafka = await main(["k3", "--yes", "-t", "microservices", "-b", "kafka", "--no-install", "--no-git"], {
+    prompts,
+    cwd: tmp,
+  });
+  assert.equal(kafka.broker, "kafka");
+
+  // pnpm (detected from how the CLI was run) is used for microservices too.
   const ua = process.env.npm_config_user_agent;
-  process.env.npm_config_user_agent = "pnpm/10.4.1 npm/? node/v22.15.0 linux x64";
+  process.env.npm_config_user_agent = "pnpm/10.4.1 npm/? node/v22.22.0 linux x64";
   try {
-    const result = await main(["k3", "--yes", "-t", "microservices", "--no-install", "--no-git"], {
+    const result = await main(["k4", "--yes", "-t", "microservices", "--no-install", "--no-git"], {
       prompts,
       cwd: tmp,
     });
-    assert.equal(result.packageManager, "npm");
-    assert.ok(warnings.some((w) => /supports npm for now/.test(w)));
+    assert.equal(result.packageManager, "pnpm");
   } finally {
     if (ua === undefined) delete process.env.npm_config_user_agent;
     else process.env.npm_config_user_agent = ua;

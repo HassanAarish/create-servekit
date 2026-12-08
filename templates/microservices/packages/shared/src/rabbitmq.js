@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import amqp from "amqplib";
+import { MAX_ATTEMPTS, RETRY_DELAY_MS } from "./retry.js";
 
 /**
  * RabbitMQ, the way every service uses it:
@@ -18,8 +19,6 @@ import amqp from "amqplib";
  *   exchange, queues and consumers are set up again.
  */
 export const EXCHANGE = "events";
-export const MAX_ATTEMPTS = 3;
-export const RETRY_DELAY_MS = 5_000;
 
 export function createRabbitBroker({
   url,
@@ -85,7 +84,7 @@ export function createRabbitBroker({
     },
 
     /** Publishes an event and waits until RabbitMQ has stored it. Throws if it's unavailable. */
-    async publish(event, payload) {
+    async publish(event, payload, _options = {}) {
       if (!channel) throw new Error("RabbitMQ is not connected");
       channel.publish(EXCHANGE, event, Buffer.from(JSON.stringify(payload)), {
         persistent: true,
@@ -143,30 +142,4 @@ export async function handleDelivery({ channel, msg, queue, handler, maxAttempts
   }
   channel.ack(msg);
   return outcome;
-}
-
-/**
- * The same interface without RabbitMQ, for tests: publish() delivers to this process's
- * own subscribers and records what was published.
- */
-export function createMemoryBroker() {
-  const subscriptions = new Map();
-  const published = [];
-  return {
-    published,
-    subscribe: (event, handler) => void subscriptions.set(event, handler),
-    connect: async () => {},
-    async publish(event, payload) {
-      published.push({ event, payload });
-      await subscriptions.get(event)?.(structuredClone(payload), { messageId: randomUUID(), event, attempt: 1 });
-    },
-    /** Delivers an event to the subscriber as if it came from RabbitMQ (e.g. to test redelivery). */
-    async deliver(event, payload, meta = {}) {
-      const handler = subscriptions.get(event);
-      if (!handler) throw new Error(`No subscriber for ${event}`);
-      await handler(structuredClone(payload), { messageId: randomUUID(), event, attempt: 1, ...meta });
-    },
-    isConnected: () => true,
-    close: async () => {},
-  };
 }

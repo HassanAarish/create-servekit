@@ -2,3 +2,10 @@ node_modules
 .env
 *.log
 coverage
+# @feature pm-yarn
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+.pnp.*
+# @end

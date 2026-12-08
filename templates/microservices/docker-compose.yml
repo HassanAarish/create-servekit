@@ -1,6 +1,9 @@
 # Everything in one command:  docker compose up --build
 # Only the gateway is published (http://localhost:3000); the other services are reachable
-# only inside this network. RabbitMQ's management UI: http://localhost:15672 (guest/guest).
+# only inside this network.
+# @feature broker-rabbitmq
+# RabbitMQ's management UI: http://localhost:15672 (guest/guest).
+# @end
 services:
   gateway:
     build: { context: ., args: { SERVICE: gateway } }
@@ -27,7 +30,12 @@ services:
     environment:
       NODE_ENV: production
       AUTH_MONGO_URI: mongodb://mongo:27017/microservices-backend-auth
+      # @feature broker-rabbitmq
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      # @end
+      # @feature broker-kafka
+      KAFKA_BROKERS: kafka:9092
+      # @end
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3001/health"]
       interval: 10s
@@ -35,7 +43,12 @@ services:
       retries: 6
     depends_on:
       mongo: { condition: service_healthy }
+      # @feature broker-rabbitmq
       rabbitmq: { condition: service_healthy }
+      # @end
+      # @feature broker-kafka
+      kafka: { condition: service_healthy }
+      # @end
     restart: unless-stopped
 
   notes:
@@ -44,7 +57,12 @@ services:
     environment:
       NODE_ENV: production
       NOTES_MONGO_URI: mongodb://mongo:27017/microservices-backend-notes
+      # @feature broker-rabbitmq
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      # @end
+      # @feature broker-kafka
+      KAFKA_BROKERS: kafka:9092
+      # @end
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3002/health"]
       interval: 10s
@@ -52,7 +70,12 @@ services:
       retries: 6
     depends_on:
       mongo: { condition: service_healthy }
+      # @feature broker-rabbitmq
       rabbitmq: { condition: service_healthy }
+      # @end
+      # @feature broker-kafka
+      kafka: { condition: service_healthy }
+      # @end
     restart: unless-stopped
 
   # One MongoDB server for local development, with a separate database per service.
@@ -70,6 +93,7 @@ services:
       retries: 12
     restart: unless-stopped
 
+  # @feature broker-rabbitmq
   rabbitmq:
     image: rabbitmq:4-management
     ports:
@@ -83,7 +107,40 @@ services:
       timeout: 10s
       retries: 20
     restart: unless-stopped
+  # @end
+
+  # @feature broker-kafka
+  # A single Kafka node in KRaft mode (no ZooKeeper). Containers use kafka:9092; your
+  # machine (npm run dev) uses localhost:9094.
+  kafka:
+    image: apache/kafka:4.2.2
+    ports:
+      - "9094:9094"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    # No volume: Kafka's data starts fresh after `docker compose down` (fine for development).
+    healthcheck:
+      test:
+        ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+    restart: unless-stopped
+  # @end
 
 volumes:
   mongo-data:
+  # @feature broker-rabbitmq
   rabbitmq-data:
+  # @end

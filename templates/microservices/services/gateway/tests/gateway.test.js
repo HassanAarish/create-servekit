@@ -2,9 +2,8 @@ import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import jwt from "jsonwebtoken";
-import { pino } from "pino";
 import request from "supertest";
-import { loadEnv } from "@microservices-backend/shared";
+import { createLogger, loadEnv } from "@microservices-backend/shared";
 import { createApp } from "../src/app.js";
 import { gatewayEnv } from "../src/env.js";
 
@@ -38,7 +37,7 @@ before(async () => {
   auth = await echoService("auth");
   notes = await echoService("notes");
   const env = loadEnv(gatewayEnv, { NODE_ENV: "test", JWT_SECRET: SECRET, AUTH_URL: url(auth), NOTES_URL: url(notes) });
-  const app = createApp({ env, logger: pino({ level: "silent" }) });
+  const app = createApp({ env, logger: createLogger("test", { LOG_LEVEL: "silent", NODE_ENV: "test", isTest: true }) });
   api = () => request(app);
 });
 after(() => {
@@ -117,7 +116,10 @@ describe("health and failures", () => {
       AUTH_URL: url(auth),
       NOTES_URL: "http://127.0.0.1:9",
     });
-    const app = createApp({ env, logger: pino({ level: "silent" }) });
+    const app = createApp({
+      env,
+      logger: createLogger("test", { LOG_LEVEL: "silent", NODE_ENV: "test", isTest: true }),
+    });
     const res = await request(app).get("/api/v1/notes").set("authorization", `Bearer ${token()}`);
     assert.equal(res.status, 502);
     assert.equal(res.body.data.code, "SERVICE_UNAVAILABLE");

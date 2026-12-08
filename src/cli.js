@@ -14,7 +14,7 @@ Options:
   -t, --template <name>          basic or microservices
   -f, --features <list>          comma-separated: auth,docker,tests  (or "none")
   -p, --package-manager <name>   npm, pnpm or yarn (default: the one you ran this with)
-  -b, --broker <name>            microservices: rabbitmq (kafka coming soon)
+  -b, --broker <name>            microservices: rabbitmq or kafka
   -y, --yes                      use the defaults for anything not given, without asking
       --no-install               don't install dependencies
       --no-git                   don't create a git repository
@@ -30,12 +30,16 @@ Examples:
 
 export const TEMPLATE_CHOICES = [
   { value: "basic", label: "Basic (monolith)", hint: "Express 5 + MongoDB, one deployable app" },
-  { value: "microservices", label: "Microservices", hint: "API gateway, auth and an example service, with events" },
+  {
+    value: "microservices",
+    label: "Microservices",
+    hint: "API gateway, auth and an example service, RabbitMQ or Kafka events",
+  },
 ];
 
 export const BROKER_CHOICES = [
-  { value: "rabbitmq", label: "RabbitMQ", hint: "retries and dead-letter queues built in" },
-  { value: "kafka", label: "Kafka", hint: "coming soon", disabled: true },
+  { value: "rabbitmq", label: "RabbitMQ", hint: "queues per service, retries and dead-letter queues" },
+  { value: "kafka", label: "Kafka", hint: "event log with consumer groups and dead-letter topics" },
 ];
 
 function parse(argv) {
@@ -174,14 +178,22 @@ export async function main(argv, deps = {}) {
 
   // 2b. Message broker (microservices)
   let broker;
-  if (template.brokers) {
+  const brokers = Object.keys(template.brokers ?? {});
+  if (brokers.length) {
     broker = args.broker;
     if (!broker && interactive) {
-      broker = ensure(await p.select({ message: "Message broker", options: BROKER_CHOICES, initialValue: "rabbitmq" }));
+      const options = BROKER_CHOICES.filter((choice) => brokers.includes(choice.value));
+      broker = ensure(await p.select({ message: "Message broker", options, initialValue: brokers[0] }));
     }
-    broker ||= template.brokers[0];
-    if (!template.brokers.includes(broker)) {
-      throw new Error(`Unknown or unavailable broker "${broker}". Available: ${template.brokers.join(", ")}`);
+    broker ||= brokers[0];
+    if (!brokers.includes(broker)) {
+      throw new Error(`Unknown or unavailable broker "${broker}". Available: ${brokers.join(", ")}`);
+    }
+    const brokerMinNode = template.brokers[broker].minNode;
+    if (brokerMinNode && isOlder(process.versions.node, brokerMinNode) && !isOlder(process.versions.node, minNode)) {
+      p.log.warn(
+        `With ${template.brokers[broker].label}, the project needs Node.js ${brokerMinNode} or newer; you have ${process.versions.node}.`,
+      );
     }
   } else if (args.broker) {
     throw new Error(`The ${templateName} template has no message broker; --broker is for microservices.`);
@@ -245,8 +257,16 @@ export async function main(argv, deps = {}) {
     const { ok, output } = await run(packageManager.name, ["install"], targetDir, {
       YARN_ENABLE_IMMUTABLE_INSTALLS: "false",
     });
-    if (ok) spinner.stop("Dependencies installed");
-    else {
+    if (ok) {
+      // Format with the project's own Prettier settings: line lengths depend on the
+      // project's name, so the template's formatting can't always match exactly.
+      const formatted = await run(packageManager.name, ["run", "format"], targetDir);
+      spinner.stop("Dependencies installed");
+      if (!formatted.ok) {
+        p.log.warn(`Formatting the new project failed; run ${pm.run("format")} in it before committing.`);
+        p.log.message(formatted.output.trim().split("\n").slice(-10).join("\n"));
+      }
+    } else {
       spinner.stop(`${pm.install} failed; run it yourself in the project folder`, 1);
       p.log.message(output.trim().split("\n").slice(-15).join("\n"));
       install = false;
@@ -274,13 +294,13 @@ export async function main(argv, deps = {}) {
           "docker compose up --build   # run everything",
           "",
           "# or, to develop:",
-          ...(install ? [] : [pm.install]),
-          `${pm.run("infra")}            # MongoDB + RabbitMQ`,
+          ...(install ? [] : [pm.install, pm.run("format")]),
+          `${pm.run("infra")}            # MongoDB + ${template.brokers[broker].label}`,
           `${pm.run("dev")}              # all services, live reload`,
         ]
       : [
           `cd ${shownDir}`,
-          ...(install ? [] : [pm.install]),
+          ...(install ? [] : [pm.install, pm.run("format")]),
           "# check MONGO_URI in .env (it points to a local MongoDB)",
           ...(result.features.includes("auth") ? ["# JWT_SECRET in .env was generated for you"] : []),
           pm.run("dev"),

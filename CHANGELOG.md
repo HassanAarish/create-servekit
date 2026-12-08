@@ -7,6 +7,28 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
+### Added
+
+- **Kafka** as the second message broker for the microservices template (`--broker kafka`):
+  - A topic per event (created on startup), a consumer group per service, and an idempotent producer.
+  - Offsets are committed only after the handler succeeds. Failed handlers are retried 3 times, then the event goes to a dead-letter topic (`<event>.<service>.dead`).
+  - Events are keyed (auth uses the user's ID), so one user's events stay in order.
+  - Docker Compose runs a single Kafka node in KRaft mode, reachable from containers and from your machine.
+  - Uses [`@platformatic/kafka`](https://www.npmjs.com/package/@platformatic/kafka), a maintained, pure JavaScript client, so it needs Node.js 22.22 or newer.
+- **pnpm and Yarn 4 for the microservices template.** Workspaces link with `workspace:*`, pnpm gets a `pnpm-workspace.yaml`, the root `test` script runs every workspace with the chosen tool, `npm run dev` starts the services with it, and the Dockerfile installs only what each service needs.
+- CI runs the generated microservices in Docker with RabbitMQ + npm, Kafka + npm, RabbitMQ + pnpm and Kafka + Yarn, and checks that events flow from auth to notes each time.
+
+### Changed
+
+- Services only use `createBroker` from the shared package, which exports the chosen broker. Projects only contain the chosen broker's code, settings and Docker service.
+- After installing dependencies, the CLI formats the new project with its own Prettier settings, so `format:check` passes whatever the project is called (line lengths depend on the name). With `--no-install`, the next steps include the format command.
+
+### Maintenance
+
+- Dependabot waits 3 days before proposing new versions of the templates' dependencies. Yarn 4 won't install versions released in the last day, and it gives time to spot a bad release.
+
 ## [0.2.0] - 2026-12-08
 
 ### Added
@@ -51,7 +73,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, issue forms and a pull request template.
 - A `.env` is created with a random `JWT_SECRET`, dependencies are installed and a git repository is created with a first commit (`--no-install` and `--no-git` turn these off).
 
-[Unreleased]: https://github.com/HassanAarish/create-servekit/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/HassanAarish/create-servekit/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/HassanAarish/create-servekit/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/HassanAarish/create-servekit/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/HassanAarish/create-servekit/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/HassanAarish/create-servekit/releases/tag/v0.1.0

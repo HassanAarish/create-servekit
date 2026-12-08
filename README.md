@@ -4,7 +4,7 @@
 [![CI](https://github.com/HassanAarish/create-servekit/actions/workflows/ci.yml/badge.svg)](https://github.com/HassanAarish/create-servekit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/HassanAarish/create-servekit/blob/main/LICENSE)
 
-**Create a production-ready Node.js backend in seconds.** Answer a few questions and get either an Express 5 + MongoDB API, or a set of microservices with an API gateway and RabbitMQ events, with validated config, consistent errors, structured logging, Docker and tests.
+**Create a production-ready Node.js backend in seconds.** Answer a few questions and get either an Express 5 + MongoDB API, or a set of microservices with an API gateway and RabbitMQ or Kafka events, with validated config, consistent errors, structured logging, Docker and tests.
 
 ```bash
 npm create servekit@latest
@@ -51,7 +51,7 @@ npm test        # no database needed: the tests use an in-memory MongoDB
 | Template | What you get |
 | :-- | :-- |
 | **Basic (monolith)** | One Express 5 + MongoDB app, with optional auth, Docker and tests (below). |
-| **Microservices** | An API gateway, an auth service and an example notes service, each with its own MongoDB database, talking through RabbitMQ events. Details below. |
+| **Microservices** | An API gateway, an auth service and an example notes service, each with its own MongoDB database, talking through RabbitMQ or Kafka events. Details below. |
 
 ## What you get (basic)
 
@@ -81,21 +81,23 @@ cd my-platform && docker compose up --build
 ```
 
 ```
-packages/shared/     config, logging, errors, MongoDB and the RabbitMQ client: one copy for every service
+packages/shared/     config, logging, errors, MongoDB and the broker client: one copy for every service
 services/gateway/    the only public service: routing, JWT check, CORS, rate limits, combined health check
 services/auth/       signup, login, me; publishes "user.registered"
 services/notes/      example service to copy: CRUD, its own database, consumes "user.registered"
-docker-compose.yml   all services, MongoDB and RabbitMQ (with its management UI)
+docker-compose.yml   all services, MongoDB and RabbitMQ or Kafka
 ```
 
 - **Gateway:** checks the login token once and passes the user to services in headers, which clients can't fake. Only the gateway has a public port.
-- **RabbitMQ events:** persistent, confirmed messages on a topic exchange; a queue per service and event; **failed handlers retried 3 times, then parked in a dead-letter queue**; automatic reconnection when RabbitMQ restarts.
+- **Your choice of broker:**
+  - **RabbitMQ:** persistent, confirmed messages on a topic exchange; a queue per service and event; **failed handlers retried 3 times, then parked in a dead-letter queue**; automatic reconnection when RabbitMQ restarts.
+  - **Kafka:** a topic per event, a consumer group per service, an idempotent producer, offsets committed only after the handler succeeds; **failed handlers retried 3 times, then written to a dead-letter topic**. Runs as a single KRaft node in Docker Compose (no ZooKeeper).
 - **Idempotent handlers:** the welcome note uses an upsert backed by a unique index, so a redelivered event can't create a duplicate.
 - **One request ID** from the gateway through every service's logs.
 - `npm run dev` runs every service with live reload and labelled logs; `npm test` runs every service's tests with an in-memory MongoDB and broker.
-- CI starts the whole stack with Docker Compose and checks that a signup through the gateway creates the welcome note through RabbitMQ.
+- CI starts the whole stack with Docker Compose for both brokers, and with npm, pnpm and Yarn, and checks that a signup through the gateway creates the welcome note through the broker.
 
-The microservices template uses npm workspaces (pnpm and yarn support is coming) and needs Node.js 22.15+. Kafka is coming as a second broker option.
+The microservices template uses workspaces with npm, pnpm or Yarn 4, and needs Node.js 22.15+ (22.22+ with Kafka, for its client library).
 
 ## Without questions
 
@@ -110,14 +112,13 @@ npm create servekit@latest my-api -- --features none --no-git            # the b
 | `-t, --template <name>` | `basic` or `microservices` |
 | `-f, --features <list>` | comma-separated `auth,docker,tests`, or `none` |
 | `-p, --package-manager <name>` | `npm`, `pnpm` or `yarn` (default: the one you ran it with) |
-| `-b, --broker <name>` | microservices: `rabbitmq` (`kafka` coming) |
+| `-b, --broker <name>` | microservices: `rabbitmq` or `kafka` |
 | `-y, --yes` | use the defaults for anything not given, without asking |
 | `--no-install` | don't install dependencies |
 | `--no-git` | don't create a git repository |
 
 ## Roadmap
 
-- **Kafka** as a second broker for the microservices template, and pnpm/yarn support for it.
 - More features: email verification, Stripe subscriptions (with [stripe-webhook-kit](https://www.npmjs.com/package/stripe-webhook-kit)) and file uploads.
 - TypeScript.
 

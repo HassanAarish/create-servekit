@@ -75,20 +75,34 @@ jobs:
         run: docker compose logs
 
   docker-microservices:
-    name: Microservices run in Docker with RabbitMQ
+    name: Microservices run in Docker (${{ matrix.broker }}, ${{ matrix.pm }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { broker: rabbitmq, pm: npm }
+          - { broker: kafka, pm: npm }
+          - { broker: rabbitmq, pm: pnpm }
+          - { broker: kafka, pm: yarn }
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npm ci --no-audit --no-fund
+      - name: Install pnpm and Yarn 4
+        run: corepack enable && corepack install -g pnpm@latest yarn@stable
       - name: Generate a microservices project
-        run: node bin/create-servekit.js "$RUNNER_TEMP/platform" --yes --no-git --template microservices
-      - name: Build and start the gateway, services, MongoDB and RabbitMQ
+        run: >
+          node bin/create-servekit.js "$RUNNER_TEMP/platform" --yes --no-git
+          --template microservices --broker ${{ matrix.broker }} --package-manager ${{ matrix.pm }}
+      - name: Build and start the gateway, services, MongoDB and ${{ matrix.broker }}
         working-directory: ${{ runner.temp }}/platform
         run: docker compose up --detach --build --wait --wait-timeout 300
-      - name: Sign up through the gateway; the welcome note proves events flow through RabbitMQ
+      - name: Sign up through the gateway; the welcome note proves events flow through ${{ matrix.broker }}
         run: node scripts/check-microservices.mjs http://localhost:3000
       - name: Show the logs if something failed
         if: failure()

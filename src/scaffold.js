@@ -60,10 +60,22 @@ export function matchesPattern(file, pattern) {
   return new RegExp(`^${source}${folder ? "" : "$"}`).test(file);
 }
 
-/** Whether a template file belongs to a feature that is switched off. */
-function isDisabledFile(file, template, enabled) {
-  return Object.entries(template.features).some(
-    ([feature, def]) => !enabled.has(feature) && (def.files ?? []).some((pattern) => matchesPattern(file, pattern)),
+/**
+ * The optional parts of a template: its features, and its message brokers as
+ * "broker-<name>". Each can have files, dependencies and scripts that are removed when
+ * it isn't chosen.
+ */
+function optionalParts(template) {
+  return {
+    ...template.features,
+    ...Object.fromEntries(Object.entries(template.brokers ?? {}).map(([name, def]) => [`broker-${name}`, def])),
+  };
+}
+
+/** Whether a template file belongs to an optional part that wasn't chosen. */
+function isDisabledFile(file, parts, enabled) {
+  return Object.entries(parts).some(
+    ([part, def]) => !enabled.has(part) && (def.files ?? []).some((pattern) => matchesPattern(file, pattern)),
   );
 }
 
@@ -103,24 +115,23 @@ export async function scaffold({
   const chosen = features ?? known.filter((f) => template.features[f].default);
   const unknown = chosen.filter((f) => !known.includes(f));
   if (unknown.length) throw new Error(`Unknown feature(s): ${unknown.join(", ")}. Available: ${known.join(", ")}`);
-  const enabled = new Set(chosen);
 
   if (template.packageManagers && !template.packageManagers.includes(packageManager.name)) {
     throw new Error(`The ${templateName} template supports ${template.packageManagers.join(", ")} for now.`);
   }
-  const brokers = template.brokers ?? [];
+  const brokers = Object.keys(template.brokers ?? {});
   const chosenBroker = broker ?? brokers[0];
   if (broker && !brokers.includes(broker)) {
     throw new Error(
       `Unknown broker "${broker}"${brokers.length ? `. Available: ${brokers.join(", ")}` : " (this template has none)"}.`,
     );
   }
-  // Package-manager-specific blocks (Dockerfile, CI) are marked "@feature pm-<name>".
-  const markerSet = new Set([
-    ...enabled,
-    `pm-${packageManager.name}`,
-    ...(chosenBroker ? [`broker-${chosenBroker}`] : []),
-  ]);
+
+  const parts = optionalParts(template);
+  // The chosen features and broker. Marker blocks for them are kept, like those for the
+  // package manager ("@feature pm-<name>").
+  const enabled = new Set([...chosen, ...(chosenBroker ? [`broker-${chosenBroker}`] : [])]);
+  const markerSet = new Set([...enabled, `pm-${packageManager.name}`]);
 
   if (existsSync(targetDir) && (await readdir(targetDir)).length > 0) {
     throw new Error(`${targetDir} already exists and isn't empty.`);
@@ -129,7 +140,7 @@ export async function scaffold({
 
   const written = [];
   for await (const file of walk(template.dir)) {
-    if ((template.exclude ?? []).includes(file) || isDisabledFile(file, template, enabled)) continue;
+    if ((template.exclude ?? []).includes(file) || isDisabledFile(file, parts, enabled)) continue;
 
     const name = path.basename(file);
     const outFile = path
@@ -153,30 +164,49 @@ export async function scaffold({
     written.push(outFile);
   }
 
-  for (const file of written.filter((f) => path.basename(f) === "package.json")) {
-    await writePackageJson(
-      path.join(targetDir, file),
-      file === "package.json" ? projectName : null,
+  // Workspace package names (npm workspaces), so dependencies between them can be rewritten.
+  const packageFiles = written.filter((f) => path.basename(f) === "package.json");
+  const workspaceNames = new Set();
+  for (const file of packageFiles.filter((f) => f !== "package.json")) {
+    workspaceNames.add(JSON.parse(await readFile(path.join(targetDir, file), "utf8")).name);
+  }
+  const rootPackage = JSON.parse(await readFile(path.join(targetDir, "package.json"), "utf8"));
+  const workspaces = rootPackage.workspaces ?? [];
+
+  for (const file of packageFiles) {
+    await writePackageJson(path.join(targetDir, file), {
+      root: file === "package.json" ? { projectName, broker: chosenBroker && template.brokers[chosenBroker] } : null,
       template,
+      parts,
       enabled,
       packageManager,
-    );
+      workspaceNames,
+    });
   }
-  await writeEnvFile(targetDir, template, enabled);
+  await writeEnvFile(targetDir, template, parts, enabled);
   written.push(".env");
 
   if (packageManager.name === "pnpm") {
-    // pnpm stops installs when a dependency wants to run an install script nobody approved.
-    // Each feature records its decision (e.g. mongodb-memory-server downloads MongoDB on first use instead).
+    // pnpm reads workspaces from pnpm-workspace.yaml, not package.json. It also stops
+    // installs when a dependency wants to run an install script nobody approved, so each
+    // part records its decision (e.g. mongodb-memory-server downloads MongoDB on first use).
     const allowBuilds = Object.assign(
       {},
-      ...Object.entries(template.features)
-        .filter(([feature]) => enabled.has(feature))
+      ...Object.entries(parts)
+        .filter(([part]) => enabled.has(part))
         .map(([, def]) => def.pnpmAllowBuilds ?? {}),
     );
+    const sections = [];
+    if (workspaces.length) sections.push(`packages:\n${workspaces.map((w) => `  - "${w}"`).join("\n")}`);
     if (Object.keys(allowBuilds).length) {
-      const lines = Object.entries(allowBuilds).map(([pkg, allowed]) => `  ${pkg}: ${allowed}`);
-      await writeFile(path.join(targetDir, "pnpm-workspace.yaml"), `allowBuilds:\n${lines.join("\n")}\n`);
+      sections.push(
+        `allowBuilds:\n${Object.entries(allowBuilds)
+          .map(([pkg, allowed]) => `  ${pkg}: ${allowed}`)
+          .join("\n")}`,
+      );
+    }
+    if (sections.length) {
+      await writeFile(path.join(targetDir, "pnpm-workspace.yaml"), `${sections.join("\n\n")}\n`);
       written.push("pnpm-workspace.yaml");
     }
   }
@@ -187,44 +217,69 @@ export async function scaffold({
     written.push(".yarnrc.yml");
   }
 
-  return { files: written.sort(), features: [...enabled].sort(), packageManager: packageManager.name };
+  return {
+    files: written.sort(),
+    features: [...chosen].sort(),
+    packageManager: packageManager.name,
+    ...(chosenBroker && { broker: chosenBroker }),
+  };
 }
 
 /**
- * Removes switched-off features' dependencies and scripts from a package.json. For the
- * project's root package.json (projectName given), also sets the name and pins pnpm/yarn.
- * Workspaces (e.g. services/auth/package.json) only get the feature clean-up.
+ * Cleans up one package.json:
+ * - removes the dependencies and scripts of optional parts that weren't chosen;
+ * - for pnpm and yarn, links workspaces with "workspace:*" (npm finds them by version);
+ * - for the project's root package.json, also sets the name, pins pnpm/yarn, and applies
+ *   script overrides for the chosen broker and package manager.
  */
-async function writePackageJson(file, projectName, template, enabled, packageManager) {
+async function writePackageJson(file, { root, template, parts, enabled, packageManager, workspaceNames }) {
   const pkg = JSON.parse(await readFile(file, "utf8"));
-  if (projectName) {
-    pkg.name = projectName;
+
+  for (const [part, def] of Object.entries(parts)) {
+    if (enabled.has(part)) continue;
+    for (const dep of def.dependencies ?? []) delete pkg.dependencies?.[dep];
+    for (const dep of def.devDependencies ?? []) delete pkg.devDependencies?.[dep];
+    for (const script of def.scripts ?? []) delete pkg.scripts?.[script];
+  }
+
+  if (packageManager.name !== "npm") {
+    for (const field of ["dependencies", "devDependencies"]) {
+      for (const dep of Object.keys(pkg[field] ?? {})) {
+        if (workspaceNames.has(dep)) pkg[field][dep] = "workspace:*";
+      }
+    }
+  }
+
+  if (root) {
+    pkg.name = root.projectName;
     pkg.version = "0.1.0";
     // Pins pnpm/yarn for Corepack, CI (pnpm/action-setup) and the Dockerfile.
     if (packageManager.name !== "npm" && packageManager.version) {
       pkg.packageManager = `${packageManager.name}@${packageManager.version}`;
     }
-  }
-
-  for (const [feature, def] of Object.entries(template.features)) {
-    if (enabled.has(feature)) continue;
-    for (const dep of def.dependencies ?? []) delete pkg.dependencies?.[dep];
-    for (const dep of def.devDependencies ?? []) delete pkg.devDependencies?.[dep];
-    for (const script of def.scripts ?? []) delete pkg.scripts?.[script];
+    if (packageManager.name === "pnpm") delete pkg.workspaces; // pnpm-workspace.yaml lists them
+    const overrides = { ...root.broker?.rootScripts, ...template.packageManagerScripts?.[packageManager.name] };
+    for (const [script, command] of Object.entries(overrides)) {
+      // Only scripts the project has (e.g. "test" is gone without the tests feature).
+      if (pkg.scripts?.[script] !== undefined) {
+        pkg.scripts[script] = command.replaceAll(template.placeholder, root.projectName);
+      }
+    }
+    if (root.broker?.minNode) pkg.engines = { ...pkg.engines, node: `>=${root.broker.minNode}` };
   }
   await writeFile(file, `${JSON.stringify(pkg, null, 2)}\n`);
 }
 
-/** .env from .env.example, with each enabled feature's secrets filled with random values. */
-async function writeEnvFile(targetDir, template, enabled) {
+/** .env from .env.example, with secrets filled with random values. */
+async function writeEnvFile(targetDir, template, parts, enabled) {
   const example = path.join(targetDir, ".env.example");
   if (!existsSync(example)) return;
   let env = await readFile(example, "utf8");
-  // Secrets the template always needs, plus those of the enabled features.
+  // Secrets the template always needs, plus those of the chosen parts.
   const secrets = [
     template.secrets ?? {},
-    ...Object.entries(template.features)
-      .filter(([feature]) => enabled.has(feature))
+    ...Object.entries(parts)
+      .filter(([part]) => enabled.has(part))
       .map(([, def]) => def.secrets ?? {}),
   ];
   for (const [key, bytes] of secrets.flatMap(Object.entries)) {
