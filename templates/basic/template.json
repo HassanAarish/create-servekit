@@ -1,0 +1,39 @@
+{
+  "name": "basic",
+  "label": "Basic (monolith)",
+  "hint": "Express 5 + MongoDB, one deployable app",
+  "placeholder": "basic-backend",
+  "features": {
+    "auth": {
+      "label": "Auth",
+      "hint": "signup, login, JWT, roles, change password",
+      "default": true,
+      "files": [
+        "src/models/user.model.js",
+        "src/utils/token.js",
+        "src/middlewares/auth.js",
+        "src/services/auth.service.js",
+        "src/controllers/auth.controller.js",
+        "src/routes/auth.routes.js",
+        "tests/auth.test.js"
+      ],
+      "dependencies": ["bcryptjs", "express-rate-limit", "jsonwebtoken"],
+      "secrets": { "JWT_SECRET": 48 }
+    },
+    "docker": {
+      "label": "Docker",
+      "hint": "Dockerfile and Docker Compose with MongoDB",
+      "default": true,
+      "files": ["Dockerfile", "docker-compose.yml", ".dockerignore"]
+    },
+    "tests": {
+      "label": "Tests",
+      "hint": "Node test runner, Supertest, in-memory MongoDB",
+      "default": true,
+      "files": ["tests/"],
+      "devDependencies": ["mongodb-memory-server", "supertest"],
+      "scripts": ["test"]
+    }
+  },
+  "exclude": ["template.json"]
+}

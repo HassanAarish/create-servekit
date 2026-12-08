@@ -1,0 +1,65 @@
+name: Bug report
+description: The CLI fails, or a generated project doesn't install, start or pass its tests
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please search [existing issues](https://github.com/HassanAarish/create-servekit/issues) first.
+        **Never paste the contents of `.env`**: it contains a secret.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command you ran
+      placeholder: npm create servekit@latest my-api -- --features auth,tests
+      render: shell
+    validations:
+      required: true
+  - type: dropdown
+    id: template
+    attributes:
+      label: Template
+      options:
+        - basic
+    validations:
+      required: true
+  - type: checkboxes
+    id: features
+    attributes:
+      label: Features you chose
+      options:
+        - label: auth
+        - label: docker
+        - label: tests
+  - type: textarea
+    id: output
+    attributes:
+      label: Terminal output or error
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: create-servekit version
+      description: Output of `npm create servekit@latest -- --version`
+      placeholder: e.g. 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Node.js and npm versions, operating system
+      placeholder: e.g. Node 22.12, npm 10.9, Ubuntu 24.04
+    validations:
+      required: true

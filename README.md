@@ -1,0 +1,104 @@
+# create-servekit
+
+[![npm version](https://img.shields.io/npm/v/create-servekit.svg)](https://www.npmjs.com/package/create-servekit)
+[![CI](https://github.com/HassanAarish/create-servekit/actions/workflows/ci.yml/badge.svg)](https://github.com/HassanAarish/create-servekit/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/HassanAarish/create-servekit/blob/main/LICENSE)
+
+**Create a production-ready Node.js backend in seconds.** Answer a few questions and get an Express 5 + MongoDB API with validated config, consistent errors, structured logging, and the features you pick: auth, Docker and tests.
+
+```bash
+npm create servekit@latest
+```
+
+```
+┌   create-servekit
+│
+◇  Project name
+│  my-api
+│
+◇  Project type
+│  Basic (monolith)
+│
+◇  Features (space to toggle, enter to confirm)
+│  Auth, Docker, Tests
+│
+◇  Install dependencies with npm?
+│  Yes
+│
+◇  Create a git repository?
+│  Yes
+│
+◇  Created my-api with auth, docker, tests
+◇  Dependencies installed
+◆  Git repository created with an initial commit
+```
+
+Then:
+
+```bash
+cd my-api
+npm run dev     # http://localhost:3000/api/v1/health
+npm test        # no database needed: the tests use an in-memory MongoDB
+```
+
+## What you get
+
+Every project:
+
+- **Express 5 + MongoDB (Mongoose)** in a layered structure: routes → controllers → services → models.
+- **Validated config:** every environment variable is checked at startup, with one clear message listing all problems.
+- **Consistent responses and errors:** `{ success, message, data }` everywhere, stable error codes, Mongoose and JSON errors turned into proper 4xx responses, internals hidden in production.
+- **Logging:** pino JSON logs (pretty in development) with a request ID on every request, and secrets redacted.
+- **Security and operations:** Helmet, CORS allow-list, body limits, health check with database status, graceful shutdown.
+- **Routes mounted automatically:** add `src/routes/posts.routes.js` and it's live at `/api/v1/posts`.
+- ESLint, Prettier, GitHub Actions CI, and a README for the generated project.
+
+Optional features:
+
+| Feature | What it adds |
+| :-- | :-- |
+| `auth` | Signup, login, `/me` and change password. bcrypt, JWT, `requireAuth` and `requireRole` middleware, rate-limited auth routes, sign-out of other sessions on password change. A random `JWT_SECRET` is generated in `.env`. |
+| `docker` | A Dockerfile with a health check, and Docker Compose with MongoDB: `docker compose up --build`. |
+| `tests` | Node's built-in test runner, Supertest and an in-memory MongoDB, with tests for everything that was generated. |
+
+## Without questions
+
+```bash
+npm create servekit@latest my-api -- --yes                               # all defaults
+npm create servekit@latest my-api -- --features auth,tests --no-install  # pick features
+npm create servekit@latest my-api -- --features none --no-git            # the bare minimum
+```
+
+| Option | |
+| :-- | :-- |
+| `-t, --template <name>` | `basic` (more coming) |
+| `-f, --features <list>` | comma-separated `auth,docker,tests`, or `none` |
+| `-y, --yes` | use the defaults for anything not given, without asking |
+| `--no-install` | don't run `npm install` |
+| `--no-git` | don't create a git repository |
+
+## Roadmap
+
+- **Microservices template:** an API gateway, an auth service and an example service, a message broker and Docker Compose.
+- More features: email verification, Stripe subscriptions (with [stripe-webhook-kit](https://www.npmjs.com/package/stripe-webhook-kit)) and file uploads.
+- TypeScript.
+
+Requires Node.js 22.12 or newer.
+
+## Contributing
+
+Contributions are welcome. See [CONTRIBUTING.md](https://github.com/HassanAarish/create-servekit/blob/main/CONTRIBUTING.md) for the setup and guidelines, and please follow the [Code of Conduct](https://github.com/HassanAarish/create-servekit/blob/main/CODE_OF_CONDUCT.md). Security problems: see [SECURITY.md](https://github.com/HassanAarish/create-servekit/blob/main/SECURITY.md).
+
+Templates live in [`templates/`](https://github.com/HassanAarish/create-servekit/tree/main/templates). Each is a complete, working project. Lines that belong to an optional feature are wrapped in markers, and `template.json` lists each feature's files and dependencies:
+
+```js
+// @feature auth
+JWT_SECRET: z.string().min(32),
+// @end
+```
+
+`npm test` generates every feature combination and checks it; `npm run test:e2e` installs generated projects and runs their own tests.
+
+## License
+
+[MIT](https://github.com/HassanAarish/create-servekit/blob/main/LICENSE) © 2026 [Aarish Jafri](https://aarishjafri-dev.vercel.app/)

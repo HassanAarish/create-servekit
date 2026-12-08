@@ -1,0 +1,64 @@
+{
+  "name": "create-servekit",
+  "version": "0.1.0",
+  "description": "Create a production-ready Node.js backend in seconds: Express 5, MongoDB, JWT auth, Docker and tests. Pick the features you need.",
+  "type": "module",
+  "bin": {
+    "create-servekit": "bin/create-servekit.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "templates",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "test": "node --test \"tests/*.test.js\"",
+    "test:e2e": "node --test --test-concurrency=1 \"tests/e2e/*.test.js\"",
+    "lint": "eslint .",
+    "format:check": "prettier --check ."
+  },
+  "keywords": [
+    "create",
+    "scaffold",
+    "generator",
+    "starter",
+    "boilerplate",
+    "template",
+    "backend",
+    "api",
+    "express",
+    "mongodb",
+    "mongoose",
+    "jwt",
+    "docker",
+    "nodejs"
+  ],
+  "author": "Aarish Jafri (https://aarishjafri-dev.vercel.app/)",
+  "license": "MIT",
+  "homepage": "https://github.com/HassanAarish/create-servekit#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HassanAarish/create-servekit.git"
+  },
+  "bugs": {
+    "url": "https://github.com/HassanAarish/create-servekit/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@clack/prompts": "^1.9.0",
+    "picocolors": "^1.1.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2"
+  }
+}

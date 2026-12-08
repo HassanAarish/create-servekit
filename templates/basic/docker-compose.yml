@@ -1,0 +1,24 @@
+# Runs the API and MongoDB together:  docker compose up --build
+# Needs a .env with at least JWT_SECRET (copy .env.example).
+services:
+  api:
+    build: .
+    env_file: .env
+    environment:
+      MONGO_URI: mongodb://mongo:27017/basic-backend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - mongo
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:8
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    restart: unless-stopped
+
+volumes:
+  mongo-data:

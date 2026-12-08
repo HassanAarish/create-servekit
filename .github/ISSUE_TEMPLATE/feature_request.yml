@@ -1,0 +1,39 @@
+name: Feature request
+description: Suggest a new feature, template or option
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of change?
+      options:
+        - A new feature for generated projects (e.g. email, payments, uploads)
+        - A new template (e.g. microservices)
+        - A CLI option or behaviour
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would it solve?
+      description: What do you have to set up by hand today?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like generated?
+      description: Files, endpoints, dependencies, options. Examples help.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you've considered
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd like to work on this myself

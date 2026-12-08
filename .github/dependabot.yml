@@ -1,0 +1,22 @@
+version: 2
+updates:
+  # The CLI's own dependencies
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      dependencies:
+        patterns: ["*"]
+  # The dependencies the generated projects get
+  - package-ecosystem: npm
+    directory: /templates/basic
+    schedule:
+      interval: weekly
+    groups:
+      template:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
