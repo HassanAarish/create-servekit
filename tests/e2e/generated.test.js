@@ -68,9 +68,11 @@ for (const { pm, features, start } of CASES) {
     });
     if (features.includes("tests")) {
       test("its tests pass", () => {
+        // sh() already fails on a non-zero exit. The summary is "# pass 16" (TAP, Node 22)
+        // or "ℹ pass 16" (spec, Node 24), depending on Node's default reporter.
         const out = sh(pm, ["test"], dir);
-        assert.match(out, /# pass \d+/);
-        assert.match(out, /# fail 0/);
+        assert.match(out, /^(?:#|ℹ) pass [1-9]\d*$/m, "no tests ran");
+        assert.match(out, /^(?:#|ℹ) fail 0$/m);
       });
     }
     if (start) {
