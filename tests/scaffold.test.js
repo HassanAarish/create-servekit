@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { parse as parseYaml } from "yaml";
 import { loadTemplate, scaffold, toProjectName, validateProjectName } from "../src/scaffold.js";
 
 const tmp = await mkdtemp(path.join(os.tmpdir(), "servekit-"));
@@ -92,6 +93,63 @@ test("refuses a folder that isn't empty, and unknown features", async () => {
     scaffold({ targetDir: path.join(tmp, "x"), projectName: "x", features: ["payments"] }),
     /Unknown feature\(s\): payments/,
   );
+});
+
+describe("package managers", async () => {
+  const PMS = [{ name: "npm" }, { name: "pnpm", version: "10.4.1" }, { name: "yarn", version: "4.6.0" }];
+  for (const packageManager of PMS) {
+    const pm = packageManager.name;
+    const dir = path.join(tmp, `pm-${pm}`);
+    await scaffold({ targetDir: dir, projectName: `pm-${pm}`, packageManager });
+    const read = (f) => readFile(path.join(dir, f), "utf8");
+
+    test(`${pm}: package.json, Dockerfile and CI use ${pm}`, async () => {
+      const pkg = JSON.parse(await read("package.json"));
+      assert.equal(pkg.packageManager, pm === "npm" ? undefined : `${pm}@${packageManager.version}`);
+
+      const lockFile = { npm: "package-lock.json", pnpm: "pnpm-lock.yaml", yarn: "yarn.lock" }[pm];
+      const dockerfile = await read("Dockerfile");
+      assert.match(dockerfile, new RegExp(`COPY package.json ${lockFile.replace(".", "\\.")}`));
+      for (const other of ["package-lock.json", "pnpm-lock.yaml", "yarn.lock"].filter((f) => f !== lockFile)) {
+        assert.ok(!dockerfile.includes(other), `${pm} Dockerfile mentions ${other}`);
+      }
+
+      const ci = parseYaml(await read(".github/workflows/ci.yml"));
+      const steps = ci.jobs.check.steps;
+      const runs = steps.filter((s) => s.run).map((s) => s.run);
+      const install = {
+        npm: "npm ci --no-audit --no-fund",
+        pnpm: "pnpm install --frozen-lockfile",
+        yarn: "yarn install --immutable",
+      }[pm];
+      assert.ok(runs.includes(install), `${pm} CI installs with "${install}"`);
+      assert.ok(runs.includes(`${pm} test`) && runs.includes(`${pm} run lint`));
+      assert.equal(steps.find((s) => s.uses?.startsWith("actions/setup-node")).with.cache, pm);
+      assert.equal(
+        steps.some((s) => s.uses?.startsWith("pnpm/action-setup")),
+        pm === "pnpm",
+      );
+    });
+
+    test(`${pm}: README commands and yarn settings`, async () => {
+      const readme = await read("README.md");
+      assert.match(readme, new RegExp(`${pm} run dev`));
+      if (pm !== "npm") assert.doesNotMatch(readme, /\bnpm (run|test|install)\b/);
+      assert.equal(existsSync(path.join(dir, ".yarnrc.yml")), pm === "yarn");
+      // Recent pnpm refuses to install until mongodb-memory-server's install script is decided on.
+      assert.equal(existsSync(path.join(dir, "pnpm-workspace.yaml")), pm === "pnpm");
+      if (pm === "pnpm")
+        assert.match(await read("pnpm-workspace.yaml"), /allowBuilds:\n {2}mongodb-memory-server: false/);
+      assert.equal((await read(".gitignore")).includes(".pnp.*"), pm === "yarn");
+    });
+  }
+
+  test("pnpm and yarn need a version to pin", async () => {
+    await assert.rejects(
+      scaffold({ targetDir: path.join(tmp, "nover"), projectName: "nover", packageManager: { name: "pnpm" } }),
+      /pnpm version is needed/,
+    );
+  });
 });
 
 test("project names", () => {

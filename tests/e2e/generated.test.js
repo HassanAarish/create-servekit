@@ -1,11 +1,12 @@
 /**
- * Slow: installs generated projects and runs their own checks (tests, lint, format).
- * Run with: npm run test:e2e
+ * Slow: installs generated projects with npm, pnpm and yarn, and runs their own
+ * checks (lint, format and tests). Run with: npm run test:e2e
+ * pnpm and yarn come from Corepack (bundled with Node), so they needn't be installed.
  */
-import { after, describe, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { scaffold } from "../../src/scaffold.js";
@@ -14,31 +15,48 @@ const tmp = await mkdtemp(path.join(os.tmpdir(), "servekit-e2e-"));
 after(() => rm(tmp, { recursive: true, force: true }));
 
 // NODE_TEST_CONTEXT would make the project's own test run report to this runner instead of printing.
-const { NODE_TEST_CONTEXT: _ignored, ...cleanEnv } = process.env;
-const npm = (args, cwd) =>
-  execFileSync("npm", args, { cwd, encoding: "utf8", stdio: "pipe", env: { ...cleanEnv, NODE_ENV: "" } });
+const { NODE_TEST_CONTEXT: _ignored, ...baseEnv } = process.env;
+const shims = path.join(tmp, "bin");
+const env = {
+  ...baseEnv,
+  NODE_ENV: "",
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
+  PATH: `${shims}${path.delimiter}${process.env.PATH}`,
+};
+const sh = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, env, encoding: "utf8", stdio: "pipe" });
 
-const COMBOS = [
-  ["auth", "docker", "tests"], // everything
-  ["tests"], // no auth: the app and env tests must still pass
-  ["auth"], // auth without tests
-  [], // the bare minimum
+const latest = (pkg) => execFileSync("npm", ["view", pkg, "version"], { encoding: "utf8" }).trim();
+
+before(async () => {
+  // pnpm and yarn commands that Corepack provides, in a folder of our own.
+  await mkdir(shims, { recursive: true });
+  execFileSync("corepack", ["enable", "--install-directory", shims, "pnpm", "yarn"]);
+});
+
+const CASES = [
+  { pm: "npm", features: ["auth", "docker", "tests"] }, // everything
+  { pm: "npm", features: ["tests"] }, // no auth: the app and env tests must still pass
+  { pm: "npm", features: ["auth"] }, // auth without tests
+  { pm: "npm", features: [] }, // the bare minimum
+  { pm: "pnpm", features: ["auth", "docker", "tests"] },
+  { pm: "yarn", features: ["auth", "docker", "tests"] },
 ];
 
-for (const features of COMBOS) {
-  describe(`generated project with ${features.join("+") || "no features"}`, { timeout: 300_000 }, async () => {
-    const name = `e2e-${features.join("-") || "none"}`;
+for (const { pm, features } of CASES) {
+  describe(`${pm}: generated project with ${features.join("+") || "no features"}`, { timeout: 300_000 }, async () => {
+    const name = `e2e-${pm}-${features.join("-") || "none"}`;
     const dir = path.join(tmp, name);
-    await scaffold({ targetDir: dir, projectName: name, template: "basic", features });
+    const version = pm === "npm" ? undefined : latest(pm === "pnpm" ? "pnpm" : "@yarnpkg/cli-dist");
+    await scaffold({ targetDir: dir, projectName: name, features, packageManager: { name: pm, version } });
 
-    test("installs", () => npm(["install", "--no-audit", "--no-fund"], dir));
+    test("installs", () => sh(pm, ["install"], dir));
     test("lints and is formatted", () => {
-      npm(["run", "lint"], dir);
-      npm(["run", "format:check"], dir);
+      sh(pm, ["run", "lint"], dir);
+      sh(pm, ["run", "format:check"], dir);
     });
     if (features.includes("tests")) {
       test("its tests pass", () => {
-        const out = npm(["test"], dir);
+        const out = sh(pm, ["test"], dir);
         assert.match(out, /# pass \d+/);
         assert.match(out, /# fail 0/);
       });

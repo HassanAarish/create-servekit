@@ -2,29 +2,32 @@ import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import * as p from "@clack/prompts";
+import * as clack from "@clack/prompts";
 import pc from "picocolors";
+import { commands, detectPackageManager, PACKAGE_MANAGERS } from "./package-manager.js";
 import { loadTemplate, scaffold, toProjectName, validateProjectName } from "./scaffold.js";
 
 const HELP = `
 Usage: npm create servekit@latest [project-name] [-- options]
 
 Options:
-  -t, --template <name>    basic (more coming soon)
-  -f, --features <list>    comma-separated: auth,docker,tests  (or "none")
-  -y, --yes                use the defaults for anything not given, without asking
-      --no-install         don't run npm install
-      --no-git             don't create a git repository
-  -h, --help               show this help
-  -v, --version            show the version
+  -t, --template <name>          basic (more coming soon)
+  -f, --features <list>          comma-separated: auth,docker,tests  (or "none")
+  -p, --package-manager <name>   npm, pnpm or yarn (default: the one you ran this with)
+  -y, --yes                      use the defaults for anything not given, without asking
+      --no-install               don't install dependencies
+      --no-git                   don't create a git repository
+  -h, --help                     show this help
+  -v, --version                  show the version
 
 Examples:
   npm create servekit@latest
+  pnpm create servekit my-api
   npm create servekit@latest my-api -- --yes
   npm create servekit@latest my-api -- --features auth,tests --no-install
 `;
 
-const TEMPLATE_CHOICES = [
+export const TEMPLATE_CHOICES = [
   { value: "basic", label: "Basic (monolith)", hint: "Express 5 + MongoDB, one deployable app" },
   { value: "microservices", label: "Microservices", hint: "coming soon", disabled: true },
 ];
@@ -37,6 +40,7 @@ function parse(argv) {
     options: {
       template: { type: "string", short: "t" },
       features: { type: "string", short: "f" },
+      "package-manager": { type: "string", short: "p" },
       yes: { type: "boolean", short: "y" },
       install: { type: "boolean" },
       git: { type: "boolean" },
@@ -44,19 +48,11 @@ function parse(argv) {
       version: { type: "boolean", short: "v" },
     },
   });
-  return { ...values, dir: positionals[0] };
+  return { ...values, packageManager: values["package-manager"], dir: positionals[0] };
 }
 
-/** Stops cleanly when the user presses Ctrl+C in a prompt. */
-function ensure(value) {
-  if (p.isCancel(value)) {
-    p.cancel("Cancelled. Nothing was created.");
-    process.exit(0);
-  }
-  return value;
-}
-
-function run(command, args, cwd) {
+/** Runs a command and collects its output. Never throws. */
+export function run(command, args, cwd) {
   return new Promise((resolve) => {
     const child = spawn(command, args, { cwd, shell: process.platform === "win32" });
     let output = "";
@@ -67,7 +63,42 @@ function run(command, args, cwd) {
   });
 }
 
-export async function main(argv) {
+/** The package manager to use: --package-manager, or the one that ran the CLI. */
+async function resolvePackageManager(flag, prompts) {
+  if (!flag) {
+    const detected = detectPackageManager();
+    if (detected.note) prompts.log.warn(detected.note);
+    return detected;
+  }
+  if (!PACKAGE_MANAGERS.includes(flag)) {
+    throw new Error(`Unsupported package manager "${flag}". Use one of: ${PACKAGE_MANAGERS.join(", ")}`);
+  }
+  if (flag === "npm") return { name: "npm" };
+  // pnpm and yarn get pinned in package.json, so find out which version is installed.
+  const { ok, output } = await run(flag, ["--version"]);
+  const version = output.trim().split("\n").pop();
+  if (!ok || !/^\d+\.\d+\.\d+/.test(version)) {
+    throw new Error(
+      `${flag} isn't installed. Install it with: corepack install -g ${flag === "yarn" ? "yarn@stable" : "pnpm@latest"} (or use --package-manager npm).`,
+    );
+  }
+  if (flag === "yarn" && version.startsWith("1.")) {
+    throw new Error(
+      "Yarn 1 isn't supported. Switch to Yarn 4 with: corepack install -g yarn@stable (or use --package-manager npm).",
+    );
+  }
+  return { name: flag, version };
+}
+
+/**
+ * The CLI. `deps` lets tests answer the questions without a terminal:
+ *   prompts      a @clack/prompts-compatible object
+ *   interactive  force asking (true) or not asking (false) the questions
+ *   cwd          where relative project paths start
+ */
+export async function main(argv, deps = {}) {
+  const p = deps.prompts ?? clack;
+  const cwd = deps.cwd ?? process.cwd();
   const args = parse(argv);
   if (args.help) return void console.log(HELP);
   if (args.version) {
@@ -75,7 +106,16 @@ export async function main(argv) {
     return void console.log(pkg.version);
   }
 
-  const interactive = !args.yes && process.stdin.isTTY && process.stdout.isTTY;
+  const interactive = deps.interactive ?? (!args.yes && process.stdin.isTTY && process.stdout.isTTY);
+  /** Stops cleanly when the user presses Ctrl+C in a question. */
+  const ensure = (value) => {
+    if (p.isCancel(value)) {
+      p.cancel("Cancelled. Nothing was created.");
+      throw Object.assign(new Error("Cancelled"), { cancelled: true });
+    }
+    return value;
+  };
+
   p.intro(pc.bgCyan(pc.black(" create-servekit ")));
 
   const [major, minor] = process.versions.node.split(".").map(Number);
@@ -96,10 +136,10 @@ export async function main(argv) {
     );
   }
   dir ||= "my-backend";
-  const projectName = toProjectName(path.basename(path.resolve(dir)));
+  const targetDir = path.resolve(cwd, dir);
+  const projectName = toProjectName(path.basename(targetDir));
   const nameProblem = validateProjectName(projectName);
   if (nameProblem) throw new Error(`Invalid project name "${projectName}": ${nameProblem}`);
-  const targetDir = path.resolve(dir);
 
   // 2. Template
   let templateName = args.template;
@@ -137,10 +177,15 @@ export async function main(argv) {
     );
   }
 
-  // 4. Install and git
+  // 4. Package manager, install and git
+  const packageManager = await resolvePackageManager(args.packageManager, p);
+  const pm = commands(packageManager.name);
   let install = args.install;
-  if (install === undefined)
-    install = interactive ? ensure(await p.confirm({ message: "Install dependencies with npm?" })) : true;
+  if (install === undefined) {
+    install = interactive
+      ? ensure(await p.confirm({ message: `Install dependencies with ${packageManager.name}?` }))
+      : true;
+  }
   let git = args.git;
   if (git === undefined) git = interactive ? ensure(await p.confirm({ message: "Create a git repository?" })) : true;
 
@@ -149,21 +194,20 @@ export async function main(argv) {
   spinner.start(`Creating ${projectName}`);
   let result;
   try {
-    result = await scaffold({ targetDir, projectName, template: templateName, features });
+    result = await scaffold({ targetDir, projectName, template: templateName, features, packageManager });
   } catch (error) {
     spinner.stop("Couldn't create the project", 1);
     throw error;
   }
-  spinner.stop(
-    `Created ${pc.cyan(path.relative(process.cwd(), targetDir) || ".")} with ${result.features.join(", ") || "no extra features"}`,
-  );
+  const shownDir = path.relative(cwd, targetDir) || ".";
+  spinner.stop(`Created ${pc.cyan(shownDir)} with ${result.features.join(", ") || "no extra features"}`);
 
   if (install) {
-    spinner.start("Installing dependencies (npm install)");
-    const { ok, output } = await run("npm", ["install", "--no-audit", "--no-fund"], targetDir);
+    spinner.start(`Installing dependencies (${pm.install})`);
+    const { ok, output } = await run(packageManager.name, ["install"], targetDir);
     if (ok) spinner.stop("Dependencies installed");
     else {
-      spinner.stop("npm install failed; run it yourself in the project folder", 1);
+      spinner.stop(`${pm.install} failed; run it yourself in the project folder`, 1);
       p.log.message(output.trim().split("\n").slice(-15).join("\n"));
       install = false;
     }
@@ -184,12 +228,13 @@ export async function main(argv) {
   }
 
   const steps = [
-    `cd ${path.relative(process.cwd(), targetDir) || "."}`,
-    ...(install ? [] : ["npm install"]),
+    `cd ${shownDir}`,
+    ...(install ? [] : [pm.install]),
     "# check MONGO_URI in .env (it points to a local MongoDB)",
     ...(result.features.includes("auth") ? ["# JWT_SECRET in .env was generated for you"] : []),
-    "npm run dev",
+    pm.run("dev"),
   ];
   p.note(steps.join("\n"), "Next steps");
   p.outro(`Done. The API will run at ${pc.cyan("http://localhost:3000/api/v1/health")}`);
+  return result;
 }

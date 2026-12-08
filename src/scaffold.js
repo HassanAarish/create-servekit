@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, writeFile, copyFile } from "node:fs/promises"
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { applyMarkers } from "./markers.js";
+import { PACKAGE_MANAGERS, rewriteCommands } from "./package-manager.js";
 
 export const TEMPLATES_DIR = path.join(import.meta.dirname, "..", "templates");
 
@@ -59,9 +60,25 @@ function isDisabledFile(file, template, enabled) {
  * @param {string} options.projectName   package, folder and database name
  * @param {string} [options.template]    template folder name, e.g. "basic"
  * @param {string[]} [options.features]  enabled features; defaults to the template's defaults
- * @returns {Promise<{ files: string[], features: string[] }>}
+ * @param {{ name: string, version?: string }} [options.packageManager]  npm (default), pnpm or yarn
+ * @returns {Promise<{ files: string[], features: string[], packageManager: string }>}
  */
-export async function scaffold({ targetDir, projectName, template: templateName = "basic", features, templatesDir }) {
+export async function scaffold({
+  targetDir,
+  projectName,
+  template: templateName = "basic",
+  features,
+  packageManager = { name: "npm" },
+  templatesDir,
+}) {
+  if (!PACKAGE_MANAGERS.includes(packageManager.name)) {
+    throw new Error(`Unsupported package manager "${packageManager.name}". Use one of: ${PACKAGE_MANAGERS.join(", ")}`);
+  }
+  if (packageManager.name !== "npm" && !packageManager.version) {
+    throw new Error(
+      `A ${packageManager.name} version is needed to pin it in package.json (e.g. { name: "${packageManager.name}", version: "10.4.1" }).`,
+    );
+  }
   const problem = validateProjectName(projectName);
   if (problem) throw new Error(`Invalid project name "${projectName}": ${problem}`);
 
@@ -71,6 +88,8 @@ export async function scaffold({ targetDir, projectName, template: templateName 
   const unknown = chosen.filter((f) => !known.includes(f));
   if (unknown.length) throw new Error(`Unknown feature(s): ${unknown.join(", ")}. Available: ${known.join(", ")}`);
   const enabled = new Set(chosen);
+  // Package-manager-specific blocks (Dockerfile, CI) are marked "@feature pm-<name>".
+  const markerSet = new Set([...enabled, `pm-${packageManager.name}`]);
 
   if (existsSync(targetDir) && (await readdir(targetDir)).length > 0) {
     throw new Error(`${targetDir} already exists and isn't empty.`);
@@ -94,24 +113,53 @@ export async function scaffold({ targetDir, projectName, template: templateName 
     if (buffer.includes(0)) {
       await copyFile(source, target); // binary: copy as is
     } else {
-      const text = applyMarkers(buffer.toString("utf8"), enabled, file).replaceAll(template.placeholder, projectName);
+      const text = rewriteCommands(
+        applyMarkers(buffer.toString("utf8"), markerSet, file).replaceAll(template.placeholder, projectName),
+        packageManager.name,
+      );
       await writeFile(target, text);
     }
     written.push(outFile);
   }
 
-  await writePackageJson(targetDir, projectName, template, enabled);
+  await writePackageJson(targetDir, projectName, template, enabled, packageManager);
   await writeEnvFile(targetDir, template, enabled);
   written.push(".env");
 
-  return { files: written.sort(), features: [...enabled].sort() };
+  if (packageManager.name === "pnpm") {
+    // pnpm stops installs when a dependency wants to run an install script nobody approved.
+    // Each feature records its decision (e.g. mongodb-memory-server downloads MongoDB on first use instead).
+    const allowBuilds = Object.assign(
+      {},
+      ...Object.entries(template.features)
+        .filter(([feature]) => enabled.has(feature))
+        .map(([, def]) => def.pnpmAllowBuilds ?? {}),
+    );
+    if (Object.keys(allowBuilds).length) {
+      const lines = Object.entries(allowBuilds).map(([pkg, allowed]) => `  ${pkg}: ${allowed}`);
+      await writeFile(path.join(targetDir, "pnpm-workspace.yaml"), `allowBuilds:\n${lines.join("\n")}\n`);
+      written.push("pnpm-workspace.yaml");
+    }
+  }
+
+  if (packageManager.name === "yarn") {
+    // Plain node_modules instead of Plug'n'Play, so `node src/server.js` and the tools just work.
+    await writeFile(path.join(targetDir, ".yarnrc.yml"), "nodeLinker: node-modules\n");
+    written.push(".yarnrc.yml");
+  }
+
+  return { files: written.sort(), features: [...enabled].sort(), packageManager: packageManager.name };
 }
 
-async function writePackageJson(targetDir, projectName, template, enabled) {
+async function writePackageJson(targetDir, projectName, template, enabled, packageManager) {
   const file = path.join(targetDir, "package.json");
   const pkg = JSON.parse(await readFile(file, "utf8"));
   pkg.name = projectName;
   pkg.version = "0.1.0";
+  // Pins pnpm/yarn for Corepack, CI (pnpm/action-setup) and the Dockerfile.
+  if (packageManager.name !== "npm" && packageManager.version) {
+    pkg.packageManager = `${packageManager.name}@${packageManager.version}`;
+  }
 
   for (const [feature, def] of Object.entries(template.features)) {
     if (enabled.has(feature)) continue;

@@ -1,5 +1,5 @@
 # Runs the API and MongoDB together:  docker compose up --build
-# Needs a .env with at least JWT_SECRET (copy .env.example).
+# Uses .env for the settings (copy .env.example if there isn't one).
 services:
   api:
     build: .
@@ -9,7 +9,8 @@ services:
     ports:
       - "3000:3000"
     depends_on:
-      - mongo
+      mongo:
+        condition: service_healthy # start once MongoDB accepts connections
     restart: unless-stopped
 
   mongo:
@@ -18,6 +19,11 @@ services:
       - "27017:27017"
     volumes:
       - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     restart: unless-stopped
 
 volumes:
