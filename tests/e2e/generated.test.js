@@ -75,41 +75,55 @@ for (const { pm, features, start } of CASES) {
     }
     if (start) {
       test("starts with its generated .env and serves requests", async () => {
-        // A real MongoDB from the project's own test dependency; everything else comes from .env.
-        const { MongoMemoryServer } = createRequire(path.join(dir, "package.json"))("mongodb-memory-server");
-        const mongo = await MongoMemoryServer.create();
-        const server = spawn(process.execPath, ["--env-file=.env", "src/server.js"], {
-          cwd: dir,
-          // Settings already in the environment win over .env.
-          env: { ...env, NODE_ENV: "production", PORT: "3999", MONGO_URI: mongo.getUri(name) },
-          stdio: ["ignore", "pipe", "pipe"],
-        });
-        let output = "";
-        server.stdout.on("data", (d) => (output += d));
-        server.stderr.on("data", (d) => (output += d));
-        try {
-          const base = "http://localhost:3999/api/v1";
-          let health;
-          for (let i = 0; i < 40 && !health; i++) {
-            health = await fetch(`${base}/health`).catch(() => null);
-            if (!health) await new Promise((r) => setTimeout(r, 250));
-          }
-          assert.ok(health, `the server didn't start:\n${output}`);
-          assert.equal(health.status, 200);
-
-          const signup = await fetch(`${base}/auth/signup`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ name: "Ada", email: "ada@example.com", password: "a-long-password" }),
-          });
-          assert.equal(signup.status, 201, `signup failed:\n${output}`);
-          assert.ok((await signup.json()).data.token);
-        } finally {
-          server.kill("SIGTERM");
-          await new Promise((r) => server.on("exit", r));
-          await mongo.stop();
-        }
+        await startAndCheck(dir, name, { NODE_ENV: "production" });
+      });
+      test("starts with production dependencies only, like the Docker image", async () => {
+        // .env says NODE_ENV=development, but dev tools such as pino-pretty aren't installed.
+        await startAndCheck(dir, name, {}, () => sh("npm", ["prune", "--omit=dev"], dir));
       });
     }
   });
+}
+
+/**
+ * Starts a generated project with `node --env-file=.env src/server.js` (settings in the
+ * environment win over .env), then checks the health endpoint and a signup.
+ * MongoDB comes from the project's own test dependency, started before `beforeStart`
+ * (which may remove dev dependencies).
+ */
+async function startAndCheck(dir, name, overrides, beforeStart) {
+  const { MongoMemoryServer } = createRequire(path.join(dir, "package.json"))("mongodb-memory-server");
+  const mongo = await MongoMemoryServer.create();
+  beforeStart?.();
+  const server = spawn(process.execPath, ["--env-file=.env", "src/server.js"], {
+    cwd: dir,
+    env: { ...env, NODE_ENV: undefined, ...overrides, PORT: "3999", MONGO_URI: mongo.getUri(name) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  server.stdout.on("data", (d) => (output += d));
+  server.stderr.on("data", (d) => (output += d));
+  const exited = new Promise((r) => server.on("exit", r));
+  try {
+    const base = "http://localhost:3999/api/v1";
+    let health;
+    for (let i = 0; i < 40 && !health && server.exitCode === null; i++) {
+      health = await fetch(`${base}/health`).catch(() => null);
+      if (!health) await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(health, `the server didn't start:\n${output}`);
+    assert.equal(health.status, 200);
+
+    const signup = await fetch(`${base}/auth/signup`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Ada", email: "ada@example.com", password: "a-long-password" }),
+    });
+    assert.equal(signup.status, 201, `signup failed:\n${output}`);
+    assert.ok((await signup.json()).data.token);
+  } finally {
+    server.kill("SIGTERM");
+    await exited;
+    await mongo.stop();
+  }
 }

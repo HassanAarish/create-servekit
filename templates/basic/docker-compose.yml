@@ -5,6 +5,8 @@ services:
     build: .
     env_file: .env
     environment:
+      # These override .env, which is set up for running on your machine.
+      NODE_ENV: production
       MONGO_URI: mongodb://mongo:27017/basic-backend
     ports:
       - "3000:3000"
