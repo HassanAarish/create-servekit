@@ -1,11 +1,13 @@
 /**
- * Slow: installs generated projects with npm, pnpm and yarn, and runs their own
- * checks (lint, format and tests). Run with: npm run test:e2e
+ * Slow: installs generated projects with npm, pnpm and yarn, runs their own checks
+ * (lint, format and tests), and starts one the way a user would.
+ * Run with: npm run test:e2e
  * pnpm and yarn come from Corepack (bundled with Node), so they needn't be installed.
  */
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -21,9 +23,19 @@ const env = {
   ...baseEnv,
   NODE_ENV: "",
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
+  YARN_ENABLE_IMMUTABLE_INSTALLS: "false", // a new project has no lock file yet
   PATH: `${shims}${path.delimiter}${process.env.PATH}`,
 };
-const sh = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, env, encoding: "utf8", stdio: "pipe" });
+
+/** Runs a command; on failure, the error shows everything it printed. */
+function sh(cmd, args, cwd) {
+  try {
+    return execFileSync(cmd, args, { cwd, env, encoding: "utf8", stdio: "pipe" });
+  } catch (error) {
+    const output = `${error.stdout ?? ""}\n${error.stderr ?? ""}`.trim().split("\n").slice(-60).join("\n");
+    throw new Error(`${cmd} ${args.join(" ")} failed (exit ${error.status}):\n${output}`, { cause: error });
+  }
+}
 
 const latest = (pkg) => execFileSync("npm", ["view", pkg, "version"], { encoding: "utf8" }).trim();
 
@@ -34,7 +46,7 @@ before(async () => {
 });
 
 const CASES = [
-  { pm: "npm", features: ["auth", "docker", "tests"] }, // everything
+  { pm: "npm", features: ["auth", "docker", "tests"], start: true }, // everything, and run it
   { pm: "npm", features: ["tests"] }, // no auth: the app and env tests must still pass
   { pm: "npm", features: ["auth"] }, // auth without tests
   { pm: "npm", features: [] }, // the bare minimum
@@ -42,7 +54,7 @@ const CASES = [
   { pm: "yarn", features: ["auth", "docker", "tests"] },
 ];
 
-for (const { pm, features } of CASES) {
+for (const { pm, features, start } of CASES) {
   describe(`${pm}: generated project with ${features.join("+") || "no features"}`, { timeout: 300_000 }, async () => {
     const name = `e2e-${pm}-${features.join("-") || "none"}`;
     const dir = path.join(tmp, name);
@@ -59,6 +71,44 @@ for (const { pm, features } of CASES) {
         const out = sh(pm, ["test"], dir);
         assert.match(out, /# pass \d+/);
         assert.match(out, /# fail 0/);
+      });
+    }
+    if (start) {
+      test("starts with its generated .env and serves requests", async () => {
+        // A real MongoDB from the project's own test dependency; everything else comes from .env.
+        const { MongoMemoryServer } = createRequire(path.join(dir, "package.json"))("mongodb-memory-server");
+        const mongo = await MongoMemoryServer.create();
+        const server = spawn(process.execPath, ["--env-file=.env", "src/server.js"], {
+          cwd: dir,
+          // Settings already in the environment win over .env.
+          env: { ...env, NODE_ENV: "production", PORT: "3999", MONGO_URI: mongo.getUri(name) },
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        let output = "";
+        server.stdout.on("data", (d) => (output += d));
+        server.stderr.on("data", (d) => (output += d));
+        try {
+          const base = "http://localhost:3999/api/v1";
+          let health;
+          for (let i = 0; i < 40 && !health; i++) {
+            health = await fetch(`${base}/health`).catch(() => null);
+            if (!health) await new Promise((r) => setTimeout(r, 250));
+          }
+          assert.ok(health, `the server didn't start:\n${output}`);
+          assert.equal(health.status, 200);
+
+          const signup = await fetch(`${base}/auth/signup`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ name: "Ada", email: "ada@example.com", password: "a-long-password" }),
+          });
+          assert.equal(signup.status, 201, `signup failed:\n${output}`);
+          assert.ok((await signup.json()).data.token);
+        } finally {
+          server.kill("SIGTERM");
+          await new Promise((r) => server.on("exit", r));
+          await mongo.stop();
+        }
       });
     }
   });

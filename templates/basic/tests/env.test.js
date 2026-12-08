@@ -17,6 +17,21 @@ test("invalid settings are all reported at once", () => {
   );
 });
 
+test("empty values in .env count as not set", () => {
+  const env = loadEnv({
+    MONGO_URI: "mongodb://x/y",
+    // @feature auth
+    JWT_SECRET: "x".repeat(32),
+    // @end
+    LOG_LEVEL: "",
+    TRUST_PROXY: "",
+    CORS_ORIGINS: "",
+  });
+  assert.equal(env.LOG_LEVEL, undefined);
+  assert.equal(env.TRUST_PROXY, undefined);
+  assert.deepEqual(env.CORS_ORIGINS, []);
+});
+
 test("defaults and CORS origins", () => {
   const env = loadEnv({
     MONGO_URI: "mongodb://x/y",

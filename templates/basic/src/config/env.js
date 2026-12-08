@@ -37,7 +37,9 @@ const schema = z.object({
 });
 
 export function loadEnv(source = process.env) {
-  const result = schema.safeParse(source);
+  // An empty value (e.g. "LOG_LEVEL=" in .env) means "not set", so the default applies.
+  const values = Object.fromEntries(Object.entries(source).filter(([, value]) => value !== ""));
+  const result = schema.safeParse(values);
   if (!result.success) {
     const problems = result.error.issues.map((issue) => `  - ${issue.path.join(".")}: ${issue.message}`);
     throw new Error(`Invalid environment variables (see .env.example):\n${problems.join("\n")}`);

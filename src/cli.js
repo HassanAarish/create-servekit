@@ -52,9 +52,9 @@ function parse(argv) {
 }
 
 /** Runs a command and collects its output. Never throws. */
-export function run(command, args, cwd) {
+export function run(command, args, cwd, env) {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, shell: process.platform === "win32" });
+    const child = spawn(command, args, { cwd, env: { ...process.env, ...env }, shell: process.platform === "win32" });
     let output = "";
     child.stdout?.on("data", (d) => (output += d));
     child.stderr?.on("data", (d) => (output += d));
@@ -204,7 +204,10 @@ export async function main(argv, deps = {}) {
 
   if (install) {
     spinner.start(`Installing dependencies (${pm.install})`);
-    const { ok, output } = await run(packageManager.name, ["install"], targetDir);
+    // A new project has no lock file yet. Yarn refuses to create one when CI is set, unless told it may.
+    const { ok, output } = await run(packageManager.name, ["install"], targetDir, {
+      YARN_ENABLE_IMMUTABLE_INSTALLS: "false",
+    });
     if (ok) spinner.stop("Dependencies installed");
     else {
       spinner.stop(`${pm.install} failed; run it yourself in the project folder`, 1);
