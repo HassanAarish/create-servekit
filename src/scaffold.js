@@ -35,20 +35,35 @@ export const toProjectName = (input) =>
     .replace(/^[-_]+|[-_]+$/g, "")
     .slice(0, 64);
 
+/** Installed while working on a template; never part of a generated project. */
+const SKIP = new Set(["node_modules", "package-lock.json", "pnpm-lock.yaml", "yarn.lock"]);
+
 async function* walk(dir, base = dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (SKIP.has(entry.name)) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) yield* walk(full, base);
     else yield path.relative(base, full).split(path.sep).join("/");
   }
 }
 
+/**
+ * Whether a template path matches a pattern from template.json: an exact file, or a
+ * folder ending in "/". "*" stands for one path segment: "services/*\/tests/".
+ */
+export function matchesPattern(file, pattern) {
+  const folder = pattern.endsWith("/");
+  const source = pattern
+    .split("*")
+    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+    .join("[^/]+");
+  return new RegExp(`^${source}${folder ? "" : "$"}`).test(file);
+}
+
 /** Whether a template file belongs to a feature that is switched off. */
 function isDisabledFile(file, template, enabled) {
   return Object.entries(template.features).some(
-    ([feature, def]) =>
-      !enabled.has(feature) &&
-      (def.files ?? []).some((pattern) => (pattern.endsWith("/") ? file.startsWith(pattern) : file === pattern)),
+    ([feature, def]) => !enabled.has(feature) && (def.files ?? []).some((pattern) => matchesPattern(file, pattern)),
   );
 }
 
@@ -69,6 +84,7 @@ export async function scaffold({
   template: templateName = "basic",
   features,
   packageManager = { name: "npm" },
+  broker,
   templatesDir,
 }) {
   if (!PACKAGE_MANAGERS.includes(packageManager.name)) {
@@ -88,8 +104,23 @@ export async function scaffold({
   const unknown = chosen.filter((f) => !known.includes(f));
   if (unknown.length) throw new Error(`Unknown feature(s): ${unknown.join(", ")}. Available: ${known.join(", ")}`);
   const enabled = new Set(chosen);
+
+  if (template.packageManagers && !template.packageManagers.includes(packageManager.name)) {
+    throw new Error(`The ${templateName} template supports ${template.packageManagers.join(", ")} for now.`);
+  }
+  const brokers = template.brokers ?? [];
+  const chosenBroker = broker ?? brokers[0];
+  if (broker && !brokers.includes(broker)) {
+    throw new Error(
+      `Unknown broker "${broker}"${brokers.length ? `. Available: ${brokers.join(", ")}` : " (this template has none)"}.`,
+    );
+  }
   // Package-manager-specific blocks (Dockerfile, CI) are marked "@feature pm-<name>".
-  const markerSet = new Set([...enabled, `pm-${packageManager.name}`]);
+  const markerSet = new Set([
+    ...enabled,
+    `pm-${packageManager.name}`,
+    ...(chosenBroker ? [`broker-${chosenBroker}`] : []),
+  ]);
 
   if (existsSync(targetDir) && (await readdir(targetDir)).length > 0) {
     throw new Error(`${targetDir} already exists and isn't empty.`);
@@ -122,7 +153,15 @@ export async function scaffold({
     written.push(outFile);
   }
 
-  await writePackageJson(targetDir, projectName, template, enabled, packageManager);
+  for (const file of written.filter((f) => path.basename(f) === "package.json")) {
+    await writePackageJson(
+      path.join(targetDir, file),
+      file === "package.json" ? projectName : null,
+      template,
+      enabled,
+      packageManager,
+    );
+  }
   await writeEnvFile(targetDir, template, enabled);
   written.push(".env");
 
@@ -151,14 +190,20 @@ export async function scaffold({
   return { files: written.sort(), features: [...enabled].sort(), packageManager: packageManager.name };
 }
 
-async function writePackageJson(targetDir, projectName, template, enabled, packageManager) {
-  const file = path.join(targetDir, "package.json");
+/**
+ * Removes switched-off features' dependencies and scripts from a package.json. For the
+ * project's root package.json (projectName given), also sets the name and pins pnpm/yarn.
+ * Workspaces (e.g. services/auth/package.json) only get the feature clean-up.
+ */
+async function writePackageJson(file, projectName, template, enabled, packageManager) {
   const pkg = JSON.parse(await readFile(file, "utf8"));
-  pkg.name = projectName;
-  pkg.version = "0.1.0";
-  // Pins pnpm/yarn for Corepack, CI (pnpm/action-setup) and the Dockerfile.
-  if (packageManager.name !== "npm" && packageManager.version) {
-    pkg.packageManager = `${packageManager.name}@${packageManager.version}`;
+  if (projectName) {
+    pkg.name = projectName;
+    pkg.version = "0.1.0";
+    // Pins pnpm/yarn for Corepack, CI (pnpm/action-setup) and the Dockerfile.
+    if (packageManager.name !== "npm" && packageManager.version) {
+      pkg.packageManager = `${packageManager.name}@${packageManager.version}`;
+    }
   }
 
   for (const [feature, def] of Object.entries(template.features)) {
@@ -175,11 +220,15 @@ async function writeEnvFile(targetDir, template, enabled) {
   const example = path.join(targetDir, ".env.example");
   if (!existsSync(example)) return;
   let env = await readFile(example, "utf8");
-  for (const [feature, def] of Object.entries(template.features)) {
-    if (!enabled.has(feature)) continue;
-    for (const [key, bytes] of Object.entries(def.secrets ?? {})) {
-      env = env.replace(new RegExp(`^${key}=.*$`, "m"), `${key}=${randomBytes(bytes).toString("base64url")}`);
-    }
+  // Secrets the template always needs, plus those of the enabled features.
+  const secrets = [
+    template.secrets ?? {},
+    ...Object.entries(template.features)
+      .filter(([feature]) => enabled.has(feature))
+      .map(([, def]) => def.secrets ?? {}),
+  ];
+  for (const [key, bytes] of secrets.flatMap(Object.entries)) {
+    env = env.replace(new RegExp(`^${key}=.*$`, "m"), `${key}=${randomBytes(bytes).toString("base64url")}`);
   }
   await writeFile(path.join(targetDir, ".env"), env);
 }

@@ -4,7 +4,7 @@
 [![CI](https://github.com/HassanAarish/create-servekit/actions/workflows/ci.yml/badge.svg)](https://github.com/HassanAarish/create-servekit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/HassanAarish/create-servekit/blob/main/LICENSE)
 
-**Create a production-ready Node.js backend in seconds.** Answer a few questions and get an Express 5 + MongoDB API with validated config, consistent errors, structured logging, and the features you pick: auth, Docker and tests.
+**Create a production-ready Node.js backend in seconds.** Answer a few questions and get either an Express 5 + MongoDB API, or a set of microservices with an API gateway and RabbitMQ events, with validated config, consistent errors, structured logging, Docker and tests.
 
 ```bash
 npm create servekit@latest
@@ -46,7 +46,14 @@ npm run dev     # http://localhost:3000/api/v1/health
 npm test        # no database needed: the tests use an in-memory MongoDB
 ```
 
-## What you get
+## Templates
+
+| Template | What you get |
+| :-- | :-- |
+| **Basic (monolith)** | One Express 5 + MongoDB app, with optional auth, Docker and tests (below). |
+| **Microservices** | An API gateway, an auth service and an example notes service, each with its own MongoDB database, talking through RabbitMQ events. Details below. |
+
+## What you get (basic)
 
 Every project:
 
@@ -66,6 +73,30 @@ Optional features:
 | `docker` | A Dockerfile with a health check, and Docker Compose with MongoDB: `docker compose up --build`. |
 | `tests` | Node's built-in test runner, Supertest and an in-memory MongoDB, with tests for everything that was generated. |
 
+## Microservices
+
+```bash
+npm create servekit@latest my-platform -- --template microservices
+cd my-platform && docker compose up --build
+```
+
+```
+packages/shared/     config, logging, errors, MongoDB and the RabbitMQ client: one copy for every service
+services/gateway/    the only public service: routing, JWT check, CORS, rate limits, combined health check
+services/auth/       signup, login, me; publishes "user.registered"
+services/notes/      example service to copy: CRUD, its own database, consumes "user.registered"
+docker-compose.yml   all services, MongoDB and RabbitMQ (with its management UI)
+```
+
+- **Gateway:** checks the login token once and passes the user to services in headers, which clients can't fake. Only the gateway has a public port.
+- **RabbitMQ events:** persistent, confirmed messages on a topic exchange; a queue per service and event; **failed handlers retried 3 times, then parked in a dead-letter queue**; automatic reconnection when RabbitMQ restarts.
+- **Idempotent handlers:** the welcome note uses an upsert backed by a unique index, so a redelivered event can't create a duplicate.
+- **One request ID** from the gateway through every service's logs.
+- `npm run dev` runs every service with live reload and labelled logs; `npm test` runs every service's tests with an in-memory MongoDB and broker.
+- CI starts the whole stack with Docker Compose and checks that a signup through the gateway creates the welcome note through RabbitMQ.
+
+The microservices template uses npm workspaces (pnpm and yarn support is coming) and needs Node.js 22.15+. Kafka is coming as a second broker option.
+
 ## Without questions
 
 ```bash
@@ -76,16 +107,17 @@ npm create servekit@latest my-api -- --features none --no-git            # the b
 
 | Option | |
 | :-- | :-- |
-| `-t, --template <name>` | `basic` (more coming) |
+| `-t, --template <name>` | `basic` or `microservices` |
 | `-f, --features <list>` | comma-separated `auth,docker,tests`, or `none` |
 | `-p, --package-manager <name>` | `npm`, `pnpm` or `yarn` (default: the one you ran it with) |
+| `-b, --broker <name>` | microservices: `rabbitmq` (`kafka` coming) |
 | `-y, --yes` | use the defaults for anything not given, without asking |
 | `--no-install` | don't install dependencies |
 | `--no-git` | don't create a git repository |
 
 ## Roadmap
 
-- **Microservices template:** an API gateway, an auth service and an example service, a message broker and Docker Compose.
+- **Kafka** as a second broker for the microservices template, and pnpm/yarn support for it.
 - More features: email verification, Stripe subscriptions (with [stripe-webhook-kit](https://www.npmjs.com/package/stripe-webhook-kit)) and file uploads.
 - TypeScript.
 

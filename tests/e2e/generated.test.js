@@ -52,14 +52,16 @@ const CASES = [
   { pm: "npm", features: [] }, // the bare minimum
   { pm: "pnpm", features: ["auth", "docker", "tests"] },
   { pm: "yarn", features: ["auth", "docker", "tests"] },
+  { pm: "npm", template: "microservices", features: ["tests"] }, // RabbitMQ itself is tested in CI's Docker job
+  { pm: "npm", template: "microservices", features: [] },
 ];
 
-for (const { pm, features, start } of CASES) {
-  describe(`${pm}: generated project with ${features.join("+") || "no features"}`, { timeout: 300_000 }, async () => {
-    const name = `e2e-${pm}-${features.join("-") || "none"}`;
+for (const { pm, template = "basic", features, start } of CASES) {
+  describe(`${pm}: ${template} project with ${features.join("+") || "no features"}`, { timeout: 300_000 }, async () => {
+    const name = `e2e-${template === "basic" ? "" : "ms-"}${pm}-${features.join("-") || "none"}`;
     const dir = path.join(tmp, name);
     const version = pm === "npm" ? undefined : latest(pm === "pnpm" ? "pnpm" : "@yarnpkg/cli-dist");
-    await scaffold({ targetDir: dir, projectName: name, features, packageManager: { name: pm, version } });
+    await scaffold({ targetDir: dir, projectName: name, template, features, packageManager: { name: pm, version } });
 
     test("installs", () => sh(pm, ["install"], dir));
     test("lints and is formatted", () => {

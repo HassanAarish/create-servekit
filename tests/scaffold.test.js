@@ -83,6 +83,80 @@ for (const features of combos) {
   });
 }
 
+for (const features of [["tests"], []]) {
+  describe(`microservices template with ${features.join("+") || "no features"}`, async () => {
+    const name = `platform-${features.join("-") || "none"}`;
+    const dir = path.join(tmp, name);
+    const result = await scaffold({ targetDir: dir, projectName: name, template: "microservices", features });
+    const files = await allFiles(dir);
+    const read = (f) => readFile(path.join(dir, f), "utf8");
+    const withTests = features.includes("tests");
+
+    test("has every service, and nothing from developing the template", () => {
+      for (const f of [
+        "services/gateway/src/app.js",
+        "services/auth/src/app.js",
+        "services/notes/src/app.js",
+        "packages/shared/src/broker.js",
+        "docker-compose.yml",
+        "Dockerfile",
+        ".gitignore",
+      ]) {
+        assert.ok(files.includes(f), `missing ${f}`);
+      }
+      assert.ok(!files.some((f) => f.includes("node_modules") || f.endsWith("package-lock.json")));
+      assert.ok(!files.includes("template.json"));
+      assert.equal(files.includes("services/notes/tests/notes.test.js"), withTests);
+      assert.equal(files.includes("packages/shared/tests/broker.test.js"), withTests);
+      assert.equal(result.packageManager, "npm");
+    });
+
+    test("workspaces are renamed and depend on each other by the new name", async () => {
+      const root = JSON.parse(await read("package.json"));
+      assert.equal(root.name, name);
+      assert.equal("test" in root.scripts, withTests);
+      assert.equal("supertest" in root.devDependencies, withTests);
+      const shared = JSON.parse(await read("packages/shared/package.json"));
+      assert.equal(shared.name, `@${name}/shared`);
+      for (const service of ["gateway", "auth", "notes"]) {
+        const pkg = JSON.parse(await read(`services/${service}/package.json`));
+        assert.equal(pkg.name, `@${name}/${service}`);
+        assert.ok(`@${name}/shared` in pkg.dependencies, `${service} depends on the shared package`);
+        assert.equal("test" in pkg.scripts, withTests, `${service} test script`);
+        assert.doesNotMatch(await read(`services/${service}/src/app.js`), /microservices-backend/);
+      }
+    });
+
+    test("no markers or placeholder left, and .env has a JWT secret", async () => {
+      for (const file of files) {
+        const text = await read(file);
+        assert.doesNotMatch(text, /@feature\s|@end\b/, `marker left in ${file}`);
+        assert.doesNotMatch(text, /microservices-backend/, `placeholder left in ${file}`);
+      }
+      assert.match(await read(".env"), /^JWT_SECRET=[\w-]{64}$/m);
+      assert.match(await read(".env"), new RegExp(`AUTH_MONGO_URI=mongodb://localhost:27017/${name}-auth`));
+    });
+
+    test("imports resolve and every JavaScript file parses", async () => {
+      for (const file of files.filter((f) => f.endsWith(".js"))) {
+        const text = await read(file);
+        for (const [, spec] of text.matchAll(/(?:import|from)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)) {
+          assert.ok(existsSync(path.join(dir, path.dirname(file), spec)), `${file} imports missing ${spec}`);
+        }
+        for (const [, pkgName] of text.matchAll(/from\s+["'](@[^/"']+\/[^/"']+)["']/g)) {
+          if (pkgName.startsWith(`@${name}/`)) {
+            assert.ok(
+              existsSync(path.join(dir, "packages", pkgName.split("/")[1])),
+              `${file} imports unknown workspace ${pkgName}`,
+            );
+          }
+        }
+        execFileSync(process.execPath, ["--check", path.join(dir, file)]);
+      }
+    });
+  });
+}
+
 test("refuses a folder that isn't empty, and unknown features", async () => {
   const dir = path.join(tmp, "taken");
   await mkdir(dir);

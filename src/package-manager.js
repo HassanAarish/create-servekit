@@ -34,5 +34,7 @@ export function commands(pm) {
  */
 export function rewriteCommands(text, pm) {
   if (pm === "npm") return text;
-  return text.replace(/\bnpm (run|test|start|install)\b/g, (_, command) => `${pm} ${command}`);
+  return text
+    .replace(/\bnpm (run|test|start|install)\b/g, (_, command) => `${pm} ${command}`)
+    .replace(/^(\s*cache:) npm$/gm, `$1 ${pm}`); // actions/setup-node's dependency cache in CI
 }

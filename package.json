@@ -10,6 +10,8 @@
     "bin",
     "src",
     "templates",
+    "!templates/**/node_modules",
+    "!templates/**/package-lock.json",
     "CHANGELOG.md"
   ],
   "engines": {

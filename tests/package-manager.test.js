@@ -35,4 +35,8 @@ test("commands and README text per package manager", () => {
     "pnpm install, then `pnpm run dev`; pnpm test; pnpm start; npm ci stays; on npm",
   );
   assert.equal(rewriteCommands("npm run dev", "npm"), "npm run dev");
+  assert.equal(
+    rewriteCommands("        with:\n          cache: npm\n", "yarn"),
+    "        with:\n          cache: yarn\n",
+  );
 });

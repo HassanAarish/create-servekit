@@ -74,6 +74,27 @@ jobs:
         working-directory: ${{ runner.temp }}/app
         run: docker compose logs
 
+  docker-microservices:
+    name: Microservices run in Docker with RabbitMQ
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - name: Generate a microservices project
+        run: node bin/create-servekit.js "$RUNNER_TEMP/platform" --yes --no-git --template microservices
+      - name: Build and start the gateway, services, MongoDB and RabbitMQ
+        working-directory: ${{ runner.temp }}/platform
+        run: docker compose up --detach --build --wait --wait-timeout 300
+      - name: Sign up through the gateway; the welcome note proves events flow through RabbitMQ
+        run: node scripts/check-microservices.mjs http://localhost:3000
+      - name: Show the logs if something failed
+        if: failure()
+        working-directory: ${{ runner.temp }}/platform
+        run: docker compose logs
+
   package:
     name: Package contents
     runs-on: ubuntu-latest
