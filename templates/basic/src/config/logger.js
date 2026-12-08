@@ -3,6 +3,16 @@ import { pino } from "pino";
 import { pinoHttp } from "pino-http";
 import { env } from "./env.js";
 
+/** pino-pretty is a dev dependency, so it's missing in production installs (e.g. the Docker image). */
+function isInstalled(name) {
+  try {
+    import.meta.resolve(name);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Structured JSON logs (pino). Pretty and colourful in development, JSON elsewhere
  * so log platforms can parse them. Secrets are redacted before anything is written.
@@ -16,9 +26,10 @@ export const logger = pino({
     paths: ["req.headers.authorization", "req.headers.cookie", "*.password", "*.token", "*.passwordHash"],
     censor: "[redacted]",
   },
-  ...(env.isDevelopment && {
-    transport: { target: "pino-pretty", options: { colorize: true, ignore: "pid,hostname,env" } },
-  }),
+  ...(env.isDevelopment &&
+    isInstalled("pino-pretty") && {
+      transport: { target: "pino-pretty", options: { colorize: true, ignore: "pid,hostname,env" } },
+    }),
 });
 
 const QUIET_PATHS = new Set(["/api/v1/health"]);

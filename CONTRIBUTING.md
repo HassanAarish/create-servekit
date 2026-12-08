@@ -21,7 +21,7 @@ cd create-servekit
 npm install
 node bin/create-servekit.js          # try the CLI (creates a folder where you run it)
 npm test                             # fast: generates every feature combination and checks it
-npm run test:e2e                     # slow: installs generated projects and runs their own tests
+npm run test:e2e                     # slow: installs generated projects (npm, pnpm, yarn) and runs their tests
 ```
 
 Requires Node.js 22.12 or newer (the repository has an `.nvmrc`, so `nvm use` picks a suitable version).
@@ -34,6 +34,7 @@ Requires Node.js 22.12 or newer (the repository has an `.nvmrc`, so `nvm use` pi
 | `src/cli.js` | Options, questions and the steps after generating (install, git) |
 | `src/scaffold.js` | Copies a template, applies the chosen features, writes `package.json` and `.env` |
 | `src/markers.js` | Processes the `@feature` markers in template files |
+| `src/package-manager.js` | Detects npm, pnpm or yarn and rewrites commands for it |
 | `templates/<name>/` | Each template: a complete, working project |
 | `templates/<name>/template.json` | The template's features: their files, dependencies, scripts and secrets |
 | `tests/` | Fast tests of the CLI and of every feature combination |
@@ -66,6 +67,10 @@ Whole files, dependencies and scripts that belong to a feature are listed in `te
   "secrets": { "JWT_SECRET": 48 }
 }
 ```
+
+Lines that depend on the package manager (the Dockerfile's install step, CI setup) use the same markers with `pm-npm`, `pm-pnpm` and `pm-yarn`. Exactly one of them is kept. `npm run`, `npm test`, `npm start` and `npm install` in generated text (like the README) are rewritten for pnpm and yarn automatically.
+
+If a feature adds a dependency with an install script, decide whether it may run for pnpm (which stops the install otherwise) with `pnpmAllowBuilds` in `template.json`, e.g. `"pnpmAllowBuilds": { "mongodb-memory-server": false }`.
 
 A file listed under two features (like `tests/auth.test.js`, which is in `tests/`) is only kept when both are on. `secrets` are filled into the generated `.env` with random values. The template's name (e.g. `basic-backend`) is replaced by the project's name everywhere. `.gitignore` is stored as `_gitignore`, because npm won't publish a file called `.gitignore`.
 

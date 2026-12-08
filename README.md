@@ -8,7 +8,12 @@
 
 ```bash
 npm create servekit@latest
+# or
+pnpm create servekit
+yarn create servekit      # Yarn 4
 ```
+
+The project uses the package manager you ran it with: its install, lock file, scripts, Dockerfile and CI all follow.
 
 ```
 ┌   create-servekit
@@ -73,8 +78,9 @@ npm create servekit@latest my-api -- --features none --no-git            # the b
 | :-- | :-- |
 | `-t, --template <name>` | `basic` (more coming) |
 | `-f, --features <list>` | comma-separated `auth,docker,tests`, or `none` |
+| `-p, --package-manager <name>` | `npm`, `pnpm` or `yarn` (default: the one you ran it with) |
 | `-y, --yes` | use the defaults for anything not given, without asking |
-| `--no-install` | don't run `npm install` |
+| `--no-install` | don't install dependencies |
 | `--no-git` | don't create a git repository |
 
 ## Roadmap
@@ -83,7 +89,7 @@ npm create servekit@latest my-api -- --features none --no-git            # the b
 - More features: email verification, Stripe subscriptions (with [stripe-webhook-kit](https://www.npmjs.com/package/stripe-webhook-kit)) and file uploads.
 - TypeScript.
 
-Requires Node.js 22.12 or newer.
+Requires Node.js 22.12 or newer. Supports npm, pnpm and Yarn 4. Yarn 1 is in maintenance mode, so with it the project uses npm (switch with `corepack install -g yarn@stable`).
 
 ## Contributing
 
@@ -97,7 +103,7 @@ JWT_SECRET: z.string().min(32),
 // @end
 ```
 
-`npm test` generates every feature combination and checks it; `npm run test:e2e` installs generated projects and runs their own tests.
+`npm test` generates every feature combination and checks it; `npm run test:e2e` installs generated projects with npm, pnpm and Yarn and runs their own tests. CI also builds and starts a generated project in Docker with each package manager.
 
 ## License
 

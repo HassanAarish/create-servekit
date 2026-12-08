@@ -17,23 +17,45 @@
         "src/routes/auth.routes.js",
         "tests/auth.test.js"
       ],
-      "dependencies": ["bcryptjs", "express-rate-limit", "jsonwebtoken"],
-      "secrets": { "JWT_SECRET": 48 }
+      "dependencies": [
+        "bcryptjs",
+        "express-rate-limit",
+        "jsonwebtoken"
+      ],
+      "secrets": {
+        "JWT_SECRET": 48
+      }
     },
     "docker": {
       "label": "Docker",
       "hint": "Dockerfile and Docker Compose with MongoDB",
       "default": true,
-      "files": ["Dockerfile", "docker-compose.yml", ".dockerignore"]
+      "files": [
+        "Dockerfile",
+        "docker-compose.yml",
+        ".dockerignore"
+      ]
     },
     "tests": {
       "label": "Tests",
       "hint": "Node test runner, Supertest, in-memory MongoDB",
       "default": true,
-      "files": ["tests/"],
-      "devDependencies": ["mongodb-memory-server", "supertest"],
-      "scripts": ["test"]
+      "files": [
+        "tests/"
+      ],
+      "devDependencies": [
+        "mongodb-memory-server",
+        "supertest"
+      ],
+      "scripts": [
+        "test"
+      ],
+      "pnpmAllowBuilds": {
+        "mongodb-memory-server": false
+      }
     }
   },
-  "exclude": ["template.json"]
+  "exclude": [
+    "template.json"
+  ]
 }

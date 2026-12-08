@@ -1,11 +1,14 @@
 /**
- * Slow: installs generated projects and runs their own checks (tests, lint, format).
+ * Slow: installs generated projects with npm, pnpm and yarn, runs their own checks
+ * (lint, format and tests), and starts one the way a user would.
  * Run with: npm run test:e2e
+ * pnpm and yarn come from Corepack (bundled with Node), so they needn't be installed.
  */
-import { after, describe, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { execFileSync, spawn } from "node:child_process";
+import { createRequire } from "node:module";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { scaffold } from "../../src/scaffold.js";
@@ -14,34 +17,113 @@ const tmp = await mkdtemp(path.join(os.tmpdir(), "servekit-e2e-"));
 after(() => rm(tmp, { recursive: true, force: true }));
 
 // NODE_TEST_CONTEXT would make the project's own test run report to this runner instead of printing.
-const { NODE_TEST_CONTEXT: _ignored, ...cleanEnv } = process.env;
-const npm = (args, cwd) =>
-  execFileSync("npm", args, { cwd, encoding: "utf8", stdio: "pipe", env: { ...cleanEnv, NODE_ENV: "" } });
+const { NODE_TEST_CONTEXT: _ignored, ...baseEnv } = process.env;
+const shims = path.join(tmp, "bin");
+const env = {
+  ...baseEnv,
+  NODE_ENV: "",
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
+  YARN_ENABLE_IMMUTABLE_INSTALLS: "false", // a new project has no lock file yet
+  PATH: `${shims}${path.delimiter}${process.env.PATH}`,
+};
 
-const COMBOS = [
-  ["auth", "docker", "tests"], // everything
-  ["tests"], // no auth: the app and env tests must still pass
-  ["auth"], // auth without tests
-  [], // the bare minimum
+/** Runs a command; on failure, the error shows everything it printed. */
+function sh(cmd, args, cwd) {
+  try {
+    return execFileSync(cmd, args, { cwd, env, encoding: "utf8", stdio: "pipe" });
+  } catch (error) {
+    const output = `${error.stdout ?? ""}\n${error.stderr ?? ""}`.trim().split("\n").slice(-60).join("\n");
+    throw new Error(`${cmd} ${args.join(" ")} failed (exit ${error.status}):\n${output}`, { cause: error });
+  }
+}
+
+const latest = (pkg) => execFileSync("npm", ["view", pkg, "version"], { encoding: "utf8" }).trim();
+
+before(async () => {
+  // pnpm and yarn commands that Corepack provides, in a folder of our own.
+  await mkdir(shims, { recursive: true });
+  execFileSync("corepack", ["enable", "--install-directory", shims, "pnpm", "yarn"]);
+});
+
+const CASES = [
+  { pm: "npm", features: ["auth", "docker", "tests"], start: true }, // everything, and run it
+  { pm: "npm", features: ["tests"] }, // no auth: the app and env tests must still pass
+  { pm: "npm", features: ["auth"] }, // auth without tests
+  { pm: "npm", features: [] }, // the bare minimum
+  { pm: "pnpm", features: ["auth", "docker", "tests"] },
+  { pm: "yarn", features: ["auth", "docker", "tests"] },
 ];
 
-for (const features of COMBOS) {
-  describe(`generated project with ${features.join("+") || "no features"}`, { timeout: 300_000 }, async () => {
-    const name = `e2e-${features.join("-") || "none"}`;
+for (const { pm, features, start } of CASES) {
+  describe(`${pm}: generated project with ${features.join("+") || "no features"}`, { timeout: 300_000 }, async () => {
+    const name = `e2e-${pm}-${features.join("-") || "none"}`;
     const dir = path.join(tmp, name);
-    await scaffold({ targetDir: dir, projectName: name, template: "basic", features });
+    const version = pm === "npm" ? undefined : latest(pm === "pnpm" ? "pnpm" : "@yarnpkg/cli-dist");
+    await scaffold({ targetDir: dir, projectName: name, features, packageManager: { name: pm, version } });
 
-    test("installs", () => npm(["install", "--no-audit", "--no-fund"], dir));
+    test("installs", () => sh(pm, ["install"], dir));
     test("lints and is formatted", () => {
-      npm(["run", "lint"], dir);
-      npm(["run", "format:check"], dir);
+      sh(pm, ["run", "lint"], dir);
+      sh(pm, ["run", "format:check"], dir);
     });
     if (features.includes("tests")) {
       test("its tests pass", () => {
-        const out = npm(["test"], dir);
+        const out = sh(pm, ["test"], dir);
         assert.match(out, /# pass \d+/);
         assert.match(out, /# fail 0/);
       });
     }
+    if (start) {
+      test("starts with its generated .env and serves requests", async () => {
+        await startAndCheck(dir, name, { NODE_ENV: "production" });
+      });
+      test("starts with production dependencies only, like the Docker image", async () => {
+        // .env says NODE_ENV=development, but dev tools such as pino-pretty aren't installed.
+        await startAndCheck(dir, name, {}, () => sh("npm", ["prune", "--omit=dev"], dir));
+      });
+    }
   });
+}
+
+/**
+ * Starts a generated project with `node --env-file=.env src/server.js` (settings in the
+ * environment win over .env), then checks the health endpoint and a signup.
+ * MongoDB comes from the project's own test dependency, started before `beforeStart`
+ * (which may remove dev dependencies).
+ */
+async function startAndCheck(dir, name, overrides, beforeStart) {
+  const { MongoMemoryServer } = createRequire(path.join(dir, "package.json"))("mongodb-memory-server");
+  const mongo = await MongoMemoryServer.create();
+  beforeStart?.();
+  const server = spawn(process.execPath, ["--env-file=.env", "src/server.js"], {
+    cwd: dir,
+    env: { ...env, NODE_ENV: undefined, ...overrides, PORT: "3999", MONGO_URI: mongo.getUri(name) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  server.stdout.on("data", (d) => (output += d));
+  server.stderr.on("data", (d) => (output += d));
+  const exited = new Promise((r) => server.on("exit", r));
+  try {
+    const base = "http://localhost:3999/api/v1";
+    let health;
+    for (let i = 0; i < 40 && !health && server.exitCode === null; i++) {
+      health = await fetch(`${base}/health`).catch(() => null);
+      if (!health) await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(health, `the server didn't start:\n${output}`);
+    assert.equal(health.status, 200);
+
+    const signup = await fetch(`${base}/auth/signup`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Ada", email: "ada@example.com", password: "a-long-password" }),
+    });
+    assert.equal(signup.status, 201, `signup failed:\n${output}`);
+    assert.ok((await signup.json()).data.token);
+  } finally {
+    server.kill("SIGTERM");
+    await exited;
+    await mongo.stop();
+  }
 }

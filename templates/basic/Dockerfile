@@ -3,8 +3,22 @@ FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 
+# @feature pm-npm
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
+# @end
+# @feature pm-pnpm
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml* ./
+RUN pnpm install --prod --frozen-lockfile
+# @end
+# @feature pm-yarn
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+COPY package.json yarn.lock .yarnrc.yml ./
+RUN yarn workspaces focus --all --production
+# @end
 
 COPY src ./src
 
