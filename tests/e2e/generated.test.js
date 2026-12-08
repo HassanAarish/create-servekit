@@ -52,18 +52,33 @@ const CASES = [
   { pm: "npm", features: [] }, // the bare minimum
   { pm: "pnpm", features: ["auth", "docker", "tests"] },
   { pm: "yarn", features: ["auth", "docker", "tests"] },
-  { pm: "npm", template: "microservices", features: ["tests"] }, // RabbitMQ itself is tested in CI's Docker job
-  { pm: "npm", template: "microservices", features: [] },
+  // The brokers themselves are tested in CI's Docker jobs; here the tests use an in-memory one.
+  { pm: "npm", template: "microservices", broker: "rabbitmq", features: ["tests"] },
+  { pm: "npm", template: "microservices", broker: "rabbitmq", features: [] },
+  { pm: "npm", template: "microservices", broker: "kafka", features: ["tests"] },
+  { pm: "pnpm", template: "microservices", broker: "rabbitmq", features: ["tests"] },
+  { pm: "yarn", template: "microservices", broker: "kafka", features: ["tests"] },
 ];
 
-for (const { pm, template = "basic", features, start } of CASES) {
-  describe(`${pm}: ${template} project with ${features.join("+") || "no features"}`, { timeout: 300_000 }, async () => {
-    const name = `e2e-${template === "basic" ? "" : "ms-"}${pm}-${features.join("-") || "none"}`;
+for (const { pm, template = "basic", broker, features, start } of CASES) {
+  const label = `${pm}: ${template}${broker ? ` (${broker})` : ""} project with ${features.join("+") || "no features"}`;
+  describe(label, { timeout: 300_000 }, async () => {
+    const name = `e2e-${template === "basic" ? "" : `ms-${broker}-`}${pm}-${features.join("-") || "none"}`;
     const dir = path.join(tmp, name);
     const version = pm === "npm" ? undefined : latest(pm === "pnpm" ? "pnpm" : "@yarnpkg/cli-dist");
-    await scaffold({ targetDir: dir, projectName: name, template, features, packageManager: { name: pm, version } });
+    await scaffold({
+      targetDir: dir,
+      projectName: name,
+      template,
+      broker,
+      features,
+      packageManager: { name: pm, version },
+    });
 
-    test("installs", () => sh(pm, ["install"], dir));
+    test("installs (then formats, as the CLI does)", () => {
+      sh(pm, ["install"], dir);
+      sh(pm, ["run", "format"], dir);
+    });
     test("lints and is formatted", () => {
       sh(pm, ["run", "lint"], dir);
       sh(pm, ["run", "format:check"], dir);
@@ -72,9 +87,15 @@ for (const { pm, template = "basic", features, start } of CASES) {
       test("its tests pass", () => {
         // sh() already fails on a non-zero exit. The summary is "# pass 16" (TAP, Node 22)
         // or "ℹ pass 16" (spec, Node 24), depending on Node's default reporter.
+        // pnpm prefixes each workspace's lines ("services/auth test: # pass 6").
         const out = sh(pm, ["test"], dir);
-        assert.match(out, /^(?:#|ℹ) pass [1-9]\d*$/m, "no tests ran");
-        assert.match(out, /^(?:#|ℹ) fail 0$/m);
+        const summary = (kind) =>
+          [...out.matchAll(new RegExp(`^(?:\\S+ test: )?(?:#|ℹ) ${kind} (\\d+)$`, "gm"))].map((m) => Number(m[1]));
+        assert.ok(
+          summary("pass").some((n) => n > 0),
+          "no tests ran",
+        );
+        assert.ok(summary("fail").length > 0 && summary("fail").every((n) => n === 0), "some tests failed");
       });
     }
     if (start) {

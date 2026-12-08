@@ -13,11 +13,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # @feature pm-pnpm
+      - uses: pnpm/action-setup@v4
+      # @end
+      # @feature pm-yarn
+      - run: corepack enable
+      # @end
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
+      # @feature pm-npm
       - run: npm ci --no-audit --no-fund
+      # @end
+      # @feature pm-pnpm
+      - run: pnpm install --frozen-lockfile
+      # @end
+      # @feature pm-yarn
+      - run: yarn install --immutable
+      # @end
       - run: npm run lint
       - run: npm run format:check
       # @feature tests

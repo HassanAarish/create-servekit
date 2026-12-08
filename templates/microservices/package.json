@@ -2,7 +2,7 @@
   "name": "microservices-backend",
   "version": "0.1.0",
   "private": true,
-  "description": "Node.js microservices: an API gateway, auth and an example service, with MongoDB and RabbitMQ.",
+  "description": "Node.js microservices: an API gateway, auth and an example service, with MongoDB and a message broker.",
   "type": "module",
   "workspaces": [
     "packages/*",

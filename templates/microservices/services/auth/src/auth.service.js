@@ -23,7 +23,11 @@ export function createAuthService({ env, broker, logger }) {
       // For guaranteed delivery, save events in the same transaction and publish them
       // afterwards (the "transactional outbox" pattern).
       try {
-        await broker.publish(EVENTS.USER_REGISTERED, { userId: user.id, email: user.email, name: user.name });
+        await broker.publish(
+          EVENTS.USER_REGISTERED,
+          { userId: user.id, email: user.email, name: user.name },
+          { key: user.id }, // a user's events share a key, so a broker that partitions by key keeps them in order
+        );
       } catch (err) {
         logger.error({ err, userId: user.id }, "Couldn't publish user.registered");
       }

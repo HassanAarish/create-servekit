@@ -8,13 +8,26 @@ updates:
     groups:
       dependencies:
         patterns: ["*"]
-  # The dependencies the generated projects get
+  # The dependencies the generated projects get. The cooldown skips versions released in
+  # the last 3 days: Yarn won't install brand-new versions (its npmMinimalAgeGate), and it
+  # gives the community time to spot a bad release.
   - package-ecosystem: npm
     directory: /templates/basic
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 3
     groups:
       template:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /templates/microservices
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      microservices-template:
         patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /

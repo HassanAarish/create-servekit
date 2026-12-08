@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { pino } from "pino";
-import { createMemoryBroker, handleDelivery } from "../src/index.js";
+import { handleDelivery } from "../src/rabbitmq.js";
 
 const logger = pino({ level: "silent" });
 
@@ -102,20 +102,5 @@ describe("handleDelivery", () => {
     assert.equal(outcome, "dead");
     assert.equal(called, false);
     assert.equal(channel.calls[0].queue, "q.dead");
-  });
-});
-
-describe("memory broker", () => {
-  test("delivers published events to subscribers and records them", async () => {
-    const broker = createMemoryBroker();
-    const seen = [];
-    broker.subscribe("user.registered", async (payload) => seen.push(payload));
-    await broker.publish("user.registered", { userId: "u1" });
-    await broker.publish("other.event", { x: 1 });
-    assert.deepEqual(seen, [{ userId: "u1" }]);
-    assert.deepEqual(
-      broker.published.map((p) => p.event),
-      ["user.registered", "other.event"],
-    );
   });
 });

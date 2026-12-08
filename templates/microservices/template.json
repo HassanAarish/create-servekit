@@ -1,11 +1,51 @@
 {
   "name": "microservices",
   "label": "Microservices",
-  "hint": "API gateway, auth and an example service, RabbitMQ events",
+  "hint": "API gateway, auth and an example service, RabbitMQ or Kafka events",
   "placeholder": "microservices-backend",
   "minNode": "22.15",
-  "packageManagers": ["npm"],
-  "brokers": ["rabbitmq"],
+  "packageManagers": [
+    "npm",
+    "pnpm",
+    "yarn"
+  ],
+  "brokers": {
+    "rabbitmq": {
+      "label": "RabbitMQ",
+      "files": [
+        "packages/shared/src/rabbitmq.js",
+        "packages/shared/tests/rabbitmq.test.js"
+      ],
+      "dependencies": [
+        "amqplib"
+      ],
+      "rootScripts": {
+        "infra": "docker compose up -d mongo rabbitmq"
+      }
+    },
+    "kafka": {
+      "label": "Kafka",
+      "minNode": "22.22",
+      "files": [
+        "packages/shared/src/kafka.js",
+        "packages/shared/tests/kafka.test.js"
+      ],
+      "dependencies": [
+        "@platformatic/kafka"
+      ],
+      "rootScripts": {
+        "infra": "docker compose up -d mongo kafka"
+      }
+    }
+  },
+  "packageManagerScripts": {
+    "pnpm": {
+      "test": "pnpm -r --if-present test"
+    },
+    "yarn": {
+      "test": "yarn workspaces foreach --all --exclude microservices-backend run test"
+    }
+  },
   "secrets": {
     "JWT_SECRET": 48
   },
@@ -14,10 +54,23 @@
       "label": "Tests",
       "hint": "Node test runner, Supertest, in-memory MongoDB and broker",
       "default": true,
-      "files": ["packages/*/tests/", "services/*/tests/"],
-      "devDependencies": ["mongodb-memory-server", "supertest"],
-      "scripts": ["test"]
+      "files": [
+        "packages/*/tests/",
+        "services/*/tests/"
+      ],
+      "devDependencies": [
+        "mongodb-memory-server",
+        "supertest"
+      ],
+      "scripts": [
+        "test"
+      ],
+      "pnpmAllowBuilds": {
+        "mongodb-memory-server": false
+      }
     }
   },
-  "exclude": ["template.json"]
+  "exclude": [
+    "template.json"
+  ]
 }

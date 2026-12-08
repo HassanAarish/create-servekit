@@ -2,9 +2,15 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
-import { pino } from "pino";
 import request from "supertest";
-import { connectDB, createMemoryBroker, disconnectDB, EVENTS, loadEnv } from "@microservices-backend/shared";
+import {
+  EVENTS,
+  connectDB,
+  createLogger,
+  createMemoryBroker,
+  disconnectDB,
+  loadEnv,
+} from "@microservices-backend/shared";
 import { createApp } from "../src/app.js";
 import { notesEnv } from "../src/env.js";
 import { Note } from "../src/note.model.js";
@@ -15,9 +21,14 @@ before(async () => {
   const env = loadEnv(notesEnv, {
     NODE_ENV: "test",
     NOTES_MONGO_URI: mongo.getUri("notes-test"),
+    // @feature broker-rabbitmq
     RABBITMQ_URL: "amqp://unused",
+    // @end
+    // @feature broker-kafka
+    KAFKA_BROKERS: "localhost:9094",
+    // @end
   });
-  const logger = pino({ level: "silent" });
+  const logger = createLogger("test", { LOG_LEVEL: "silent", NODE_ENV: "test", isTest: true });
   await connectDB(env.NOTES_MONGO_URI, logger);
   broker = createMemoryBroker();
   const app = createApp({ env, logger, broker });

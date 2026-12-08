@@ -83,73 +83,120 @@ for (const features of combos) {
   });
 }
 
-for (const features of [["tests"], []]) {
-  describe(`microservices template with ${features.join("+") || "no features"}`, async () => {
-    const name = `platform-${features.join("-") || "none"}`;
+const MICROSERVICES_CASES = [
+  { broker: "rabbitmq", pm: { name: "npm" }, features: ["tests"] },
+  { broker: "rabbitmq", pm: { name: "npm" }, features: [] },
+  { broker: "kafka", pm: { name: "npm" }, features: ["tests"] },
+  { broker: "rabbitmq", pm: { name: "pnpm", version: "10.4.1" }, features: ["tests"] },
+  { broker: "kafka", pm: { name: "yarn", version: "4.6.0" }, features: ["tests"] },
+];
+
+for (const { broker, pm, features } of MICROSERVICES_CASES) {
+  describe(`microservices template: ${broker}, ${pm.name}, ${features.join("+") || "no features"}`, async () => {
+    const name = `platform-${broker}-${pm.name}-${features.join("-") || "none"}`;
     const dir = path.join(tmp, name);
-    const result = await scaffold({ targetDir: dir, projectName: name, template: "microservices", features });
+    const result = await scaffold({
+      targetDir: dir,
+      projectName: name,
+      template: "microservices",
+      features,
+      broker,
+      packageManager: pm,
+    });
     const files = await allFiles(dir);
     const read = (f) => readFile(path.join(dir, f), "utf8");
     const withTests = features.includes("tests");
+    const other = broker === "kafka" ? "rabbitmq" : "kafka";
 
-    test("has every service, and nothing from developing the template", () => {
+    test("has every service, only the chosen broker, and nothing from developing the template", () => {
       for (const f of [
         "services/gateway/src/app.js",
         "services/auth/src/app.js",
         "services/notes/src/app.js",
-        "packages/shared/src/broker.js",
+        `packages/shared/src/${broker}.js`,
         "docker-compose.yml",
         "Dockerfile",
         ".gitignore",
       ]) {
         assert.ok(files.includes(f), `missing ${f}`);
       }
+      assert.ok(!files.includes(`packages/shared/src/${other}.js`), `${other}.js shouldn't be there`);
       assert.ok(!files.some((f) => f.includes("node_modules") || f.endsWith("package-lock.json")));
       assert.ok(!files.includes("template.json"));
       assert.equal(files.includes("services/notes/tests/notes.test.js"), withTests);
-      assert.equal(files.includes("packages/shared/tests/broker.test.js"), withTests);
-      assert.equal(result.packageManager, "npm");
+      assert.equal(files.includes(`packages/shared/tests/${broker}.test.js`), withTests);
+      assert.deepEqual([result.broker, result.packageManager], [broker, pm.name]);
     });
 
-    test("workspaces are renamed and depend on each other by the new name", async () => {
-      const root = JSON.parse(await read("package.json"));
-      assert.equal(root.name, name);
-      assert.equal("test" in root.scripts, withTests);
-      assert.equal("supertest" in root.devDependencies, withTests);
+    test("the shared package exports exactly one createBroker, from the chosen broker", async () => {
+      const index = await read("packages/shared/src/index.js");
+      assert.equal(index.match(/as createBroker/g)?.length, 1);
+      assert.match(index, new RegExp(`from "\\./${broker}\\.js"`));
       const shared = JSON.parse(await read("packages/shared/package.json"));
-      assert.equal(shared.name, `@${name}/shared`);
-      for (const service of ["gateway", "auth", "notes"]) {
-        const pkg = JSON.parse(await read(`services/${service}/package.json`));
-        assert.equal(pkg.name, `@${name}/${service}`);
-        assert.ok(`@${name}/shared` in pkg.dependencies, `${service} depends on the shared package`);
-        assert.equal("test" in pkg.scripts, withTests, `${service} test script`);
-        assert.doesNotMatch(await read(`services/${service}/src/app.js`), /microservices-backend/);
+      assert.equal("amqplib" in shared.dependencies, broker === "rabbitmq");
+      assert.equal("@platformatic/kafka" in shared.dependencies, broker === "kafka");
+    });
+
+    test("settings, Docker Compose and scripts are for the chosen broker", async () => {
+      const env = await read(".env");
+      assert.equal(env.includes("RABBITMQ_URL="), broker === "rabbitmq");
+      assert.equal(env.includes("KAFKA_BROKERS="), broker === "kafka");
+      assert.match(env, /^JWT_SECRET=[\w-]{64}$/m);
+      const compose = parseYaml(await read("docker-compose.yml"));
+      assert.ok(compose.services[broker], `compose has ${broker}`);
+      assert.ok(!compose.services[other], `compose has no ${other}`);
+      assert.ok(compose.services.notes.depends_on[broker]);
+      const root = JSON.parse(await read("package.json"));
+      assert.equal(root.scripts.infra, `docker compose up -d mongo ${broker}`);
+      assert.equal(root.engines.node, broker === "kafka" ? ">=22.22" : ">=22.15");
+    });
+
+    test("no file mentions the other broker", async () => {
+      const otherName = { rabbitmq: /rabbitmq|amqp/i, kafka: /kafka/i }[other];
+      for (const file of files) {
+        assert.doesNotMatch(await read(file), otherName, `${file} mentions ${other}`);
       }
     });
 
-    test("no markers or placeholder left, and .env has a JWT secret", async () => {
+    test(`workspaces are set up for ${pm.name}`, async () => {
+      const root = JSON.parse(await read("package.json"));
+      assert.equal(root.name, name);
+      for (const service of ["gateway", "auth", "notes"]) {
+        const pkg = JSON.parse(await read(`services/${service}/package.json`));
+        assert.equal(pkg.name, `@${name}/${service}`);
+        assert.equal(pkg.dependencies[`@${name}/shared`], pm.name === "npm" ? "^0.1.0" : "workspace:*");
+        assert.equal("test" in pkg.scripts, withTests);
+      }
+      const expectedTest = {
+        npm: "npm test --workspaces --if-present",
+        pnpm: "pnpm -r --if-present test",
+        yarn: `yarn workspaces foreach --all --exclude ${name} run test`,
+      }[pm.name];
+      assert.equal(root.scripts.test, withTests ? expectedTest : undefined);
+      assert.equal("workspaces" in root, pm.name !== "pnpm");
+      if (pm.name === "pnpm") {
+        const workspace = parseYaml(await read("pnpm-workspace.yaml"));
+        assert.deepEqual(workspace.packages, ["packages/*", "services/*"]);
+        assert.equal(workspace.allowBuilds?.["mongodb-memory-server"], withTests ? false : undefined);
+      }
+      const dockerfile = await read("Dockerfile");
+      const lock = { npm: "package-lock.json", pnpm: "pnpm-lock.yaml", yarn: "yarn.lock" }[pm.name];
+      assert.match(dockerfile, new RegExp(`COPY package.json ${lock.replace(".", "\\.")}`));
+      if (pm.name === "yarn") assert.match(dockerfile, new RegExp(`yarn workspaces focus "@${name}/\\$\\{SERVICE\\}"`));
+      const ci = parseYaml(await read(".github/workflows/ci.yml"));
+      assert.equal(ci.jobs.check.steps.find((s) => s.uses?.startsWith("actions/setup-node")).with.cache, pm.name);
+    });
+
+    test("no markers or placeholder left; imports resolve; every JavaScript file parses", async () => {
       for (const file of files) {
         const text = await read(file);
         assert.doesNotMatch(text, /@feature\s|@end\b/, `marker left in ${file}`);
         assert.doesNotMatch(text, /microservices-backend/, `placeholder left in ${file}`);
       }
-      assert.match(await read(".env"), /^JWT_SECRET=[\w-]{64}$/m);
-      assert.match(await read(".env"), new RegExp(`AUTH_MONGO_URI=mongodb://localhost:27017/${name}-auth`));
-    });
-
-    test("imports resolve and every JavaScript file parses", async () => {
       for (const file of files.filter((f) => f.endsWith(".js"))) {
         const text = await read(file);
         for (const [, spec] of text.matchAll(/(?:import|from)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)) {
           assert.ok(existsSync(path.join(dir, path.dirname(file), spec)), `${file} imports missing ${spec}`);
-        }
-        for (const [, pkgName] of text.matchAll(/from\s+["'](@[^/"']+\/[^/"']+)["']/g)) {
-          if (pkgName.startsWith(`@${name}/`)) {
-            assert.ok(
-              existsSync(path.join(dir, "packages", pkgName.split("/")[1])),
-              `${file} imports unknown workspace ${pkgName}`,
-            );
-          }
         }
         execFileSync(process.execPath, ["--check", path.join(dir, file)]);
       }

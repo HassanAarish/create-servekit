@@ -2,9 +2,15 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
-import { pino } from "pino";
 import request from "supertest";
-import { connectDB, createMemoryBroker, disconnectDB, EVENTS, loadEnv } from "@microservices-backend/shared";
+import {
+  EVENTS,
+  connectDB,
+  createLogger,
+  createMemoryBroker,
+  disconnectDB,
+  loadEnv,
+} from "@microservices-backend/shared";
 import { createApp } from "../src/app.js";
 import { authEnv } from "../src/env.js";
 
@@ -14,10 +20,15 @@ before(async () => {
   const env = loadEnv(authEnv, {
     NODE_ENV: "test",
     AUTH_MONGO_URI: mongo.getUri("auth-test"),
+    // @feature broker-rabbitmq
     RABBITMQ_URL: "amqp://unused",
+    // @end
+    // @feature broker-kafka
+    KAFKA_BROKERS: "localhost:9094",
+    // @end
     JWT_SECRET: "test-secret-that-is-at-least-32-characters-long",
   });
-  const logger = pino({ level: "silent" });
+  const logger = createLogger("test", { LOG_LEVEL: "silent", NODE_ENV: "test", isTest: true });
   await connectDB(env.AUTH_MONGO_URI, logger);
   broker = createMemoryBroker();
   const app = createApp({ env, logger, broker });
@@ -56,7 +67,7 @@ describe("signup", () => {
   test("the account is still created if the broker is down", async () => {
     const publish = broker.publish;
     broker.publish = async () => {
-      throw new Error("RabbitMQ is not connected");
+      throw new Error("The broker is not connected");
     };
     try {
       assert.equal((await signup()).status, 201);

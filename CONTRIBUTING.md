@@ -74,7 +74,15 @@ If a feature adds a dependency with an install script, decide whether it may run
 
 `*` in a path matches one folder, e.g. `"services/*/tests/"`. Every `package.json` in the project (including npm workspaces) has switched-off features' dependencies and scripts removed.
 
-Template-wide settings in `template.json`: `minNode` (the CLI warns about older Node.js versions), `packageManagers` (if not all are supported yet), `brokers` (microservices: blocks marked `@feature broker-<name>` are kept for the chosen one) and `secrets` (always generated into `.env`).
+Template-wide settings in `template.json`:
+
+- `minNode`: the CLI warns about older Node.js versions.
+- `packageManagers`: if not all are supported.
+- `brokers` (microservices): each broker is an optional part like a feature, with its own `files`, `dependencies`, `minNode` and `rootScripts` (scripts it overrides in the root `package.json`, e.g. `infra`). Blocks marked `@feature broker-<name>` are kept for the chosen broker.
+- `packageManagerScripts`: root scripts that differ per package manager, e.g. running every workspace's tests.
+- `secrets`: always generated into `.env`.
+
+For pnpm and Yarn, dependencies between workspaces become `workspace:*`, and for pnpm the workspaces are listed in `pnpm-workspace.yaml`.
 
 A file listed under two features (like `tests/auth.test.js`, which is in `tests/`) is only kept when both are on. `secrets` are filled into the generated `.env` with random values. The template's name (e.g. `basic-backend`) is replaced by the project's name everywhere. `.gitignore` is stored as `_gitignore`, because npm won't publish a file called `.gitignore`.
 
