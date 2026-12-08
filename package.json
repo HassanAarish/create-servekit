@@ -1,7 +1,7 @@
 {
   "name": "create-servekit",
   "version": "0.3.0",
-  "description": "Create a production-ready Node.js backend in seconds: Express 5, MongoDB, JWT auth, Docker and tests. Pick the features you need.",
+  "description": "Create a production-ready Node.js backend in seconds: a monolith (Express 5, MongoDB, JWT auth, Docker, tests) or microservices with an API gateway and RabbitMQ or Kafka. Works with npm, pnpm and Yarn.",
   "type": "module",
   "bin": {
     "create-servekit": "bin/create-servekit.js"
@@ -25,6 +25,8 @@
   },
   "keywords": [
     "create",
+    "create-app",
+    "cli",
     "scaffold",
     "generator",
     "starter",
@@ -32,12 +34,18 @@
     "template",
     "backend",
     "api",
+    "nodejs",
     "express",
     "mongodb",
     "mongoose",
     "jwt",
     "docker",
-    "nodejs"
+    "microservices",
+    "api-gateway",
+    "rabbitmq",
+    "kafka",
+    "pnpm",
+    "yarn"
   ],
   "author": "Aarish Jafri (https://aarishjafri-dev.vercel.app/)",
   "license": "MIT",
