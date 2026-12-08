@@ -61,7 +61,8 @@ jobs:
           node-version: 22
       - run: npm ci --no-audit --no-fund
       - name: Install pnpm and Yarn 4
-        run: corepack enable && corepack install -g pnpm@latest yarn@stable
+        # One at a time: installed together, Corepack can lose one of the defaults and fall back to Yarn 1
+        run: corepack enable && corepack install -g pnpm@latest && corepack install -g yarn@stable
       - name: Generate a project with ${{ matrix.pm }}
         run: node bin/create-servekit.js "$RUNNER_TEMP/app" --yes --no-git --package-manager ${{ matrix.pm }}
       - name: Build and start it with Docker Compose
@@ -94,7 +95,8 @@ jobs:
           node-version: 22
       - run: npm ci --no-audit --no-fund
       - name: Install pnpm and Yarn 4
-        run: corepack enable && corepack install -g pnpm@latest yarn@stable
+        # One at a time: installed together, Corepack can lose one of the defaults and fall back to Yarn 1
+        run: corepack enable && corepack install -g pnpm@latest && corepack install -g yarn@stable
       - name: Generate a microservices project
         run: >
           node bin/create-servekit.js "$RUNNER_TEMP/platform" --yes --no-git

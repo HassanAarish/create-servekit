@@ -18,8 +18,8 @@ RUN npm ci --omit=dev --no-audit --no-fund
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-# Only this service and the packages it depends on
-RUN pnpm install --prod --frozen-lockfile --filter "./services/${SERVICE}..."
+# Only this service and the packages it depends on (a path needs braces to take "...")
+RUN pnpm install --prod --frozen-lockfile --filter "{./services/${SERVICE}}..."
 # @end
 # @feature pm-yarn
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
