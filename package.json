@@ -1,6 +1,6 @@
 {
   "name": "create-servekit",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Create a production-ready Node.js backend in seconds: a monolith (Express 5, MongoDB, JWT auth, Docker, tests) or microservices with an API gateway and RabbitMQ or Kafka. Works with npm, pnpm and Yarn.",
   "type": "module",
   "bin": {
