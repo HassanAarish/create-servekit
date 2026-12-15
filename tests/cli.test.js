@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { main } from "../src/cli.js";
+import { main, nodeVersionWarning } from "../src/cli.js";
 
 const tmp = await mkdtemp(path.join(os.tmpdir(), "servekit-cli-"));
 after(() => rm(tmp, { recursive: true, force: true }));
@@ -136,4 +136,28 @@ test("broker rules, and pnpm for microservices", async () => {
     if (ua === undefined) delete process.env.npm_config_user_agent;
     else process.env.npm_config_user_agent = ua;
   }
+});
+
+test("the Node.js warning names the higher of the template's and the broker's minimum", () => {
+  const kafka = { label: "Kafka", minNode: "22.22" };
+  const rabbitmq = { label: "RabbitMQ" };
+  // Older than both: the broker's higher version, not only the template's.
+  assert.equal(
+    nodeVersionWarning("22.12.0", "22.15", kafka),
+    "With Kafka, the project needs Node.js 22.22 or newer; you have 22.12.0.",
+  );
+  assert.equal(
+    nodeVersionWarning("22.16.0", "22.15", kafka),
+    "With Kafka, the project needs Node.js 22.22 or newer; you have 22.16.0.",
+  );
+  assert.equal(
+    nodeVersionWarning("22.12.0", "22.15", rabbitmq),
+    "The generated project needs Node.js 22.15 or newer; you have 22.12.0.",
+  );
+  assert.equal(
+    nodeVersionWarning("22.12.0", "22.15", undefined),
+    "The generated project needs Node.js 22.15 or newer; you have 22.12.0.",
+  );
+  assert.equal(nodeVersionWarning("22.22.0", "22.15", kafka), undefined);
+  assert.equal(nodeVersionWarning("24.0.0", "22.15", rabbitmq), undefined);
 });

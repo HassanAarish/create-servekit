@@ -149,6 +149,10 @@ for (const { broker, pm, features } of MICROSERVICES_CASES) {
       const root = JSON.parse(await read("package.json"));
       assert.equal(root.scripts.infra, `docker compose up -d mongo ${broker}`);
       assert.equal(root.engines.node, broker === "kafka" ? ">=22.22" : ">=22.15");
+      // The README asks for the same Node.js version as engines.
+      const readme = await read("README.md");
+      assert.match(readme, new RegExp(`Requires Node\\.js ${root.engines.node.slice(2).replace(".", "\\.")}\\+`));
+      assert.equal(readme.match(/Requires Node\.js/g).length, 1);
     });
 
     test("no file mentions the other broker", async () => {

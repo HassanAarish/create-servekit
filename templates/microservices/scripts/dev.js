@@ -5,14 +5,21 @@
  */
 import { spawn } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
+import { detectPackageManager } from "./package-manager.js";
 
 const SERVICES = readdirSync(new URL("../services", import.meta.url));
 const COLORS = [36, 35, 33, 32, 34, 31]; // cyan, magenta, yellow, green, blue, red
 const width = Math.max(...SERVICES.map((s) => s.length));
 let stopping = false;
 
-// Run each service's dev script with the package manager that ran this one.
-const pm = (process.env.npm_config_user_agent ?? "npm").split("/")[0];
+// Run each service's dev script with the package manager that ran this one, or, when it
+// was started with plain `node scripts/dev.js`, the one the project uses.
+const root = new URL("..", import.meta.url);
+const pm = detectPackageManager({
+  userAgent: process.env.npm_config_user_agent,
+  packageManagerField: JSON.parse(readFileSync(new URL("package.json", root), "utf8")).packageManager,
+  files: readdirSync(root),
+});
 function devCommand(service) {
   if (pm === "pnpm") return ["pnpm", ["--filter", `./services/${service}`, "run", "dev"]];
   if (pm === "yarn") {

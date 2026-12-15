@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { pino } from "pino";
-import { consumeKafkaStream, deadLetterTopic, handleKafkaMessage } from "../src/kafka.js";
+import { consumeKafkaStream, createMissingTopics, deadLetterTopic, handleKafkaMessage } from "../src/kafka.js";
 
 const logger = pino({ level: "silent" });
 
@@ -189,5 +189,63 @@ describe("consumeKafkaStream", () => {
   test("ending or failing during shutdown doesn't exit", async () => {
     assert.deepEqual(await consume({ closing: true }), { outcome: "closed", exits: [] });
     assert.deepEqual(await consume({ closing: true, error: new Error("closed") }), { outcome: "closed", exits: [] });
+  });
+});
+
+describe("createMissingTopics", () => {
+  /** An admin client with `topics`; createTopics fails with `createError` if given. */
+  function fakeAdmin(topics, { createError, createdByOthers = [] } = {}) {
+    const existing = new Set(topics);
+    const calls = [];
+    return {
+      calls,
+      listTopics: async () => [...existing],
+      createTopics: async (options) => {
+        calls.push(options);
+        // Another service creates them at the same moment, or Kafka refuses.
+        for (const topic of createdByOthers) existing.add(topic);
+        if (createError) throw createError;
+        for (const topic of options.topics) existing.add(topic);
+      },
+    };
+  }
+
+  test("creates only the topics that are missing", async () => {
+    const admin = fakeAdmin(["a"]);
+    assert.deepEqual(await createMissingTopics(admin, ["a", "b", "c"]), ["b", "c"]);
+    assert.deepEqual(admin.calls, [{ topics: ["b", "c"], partitions: 3, replicas: 1 }]);
+  });
+
+  test("does nothing when every topic exists", async () => {
+    const admin = fakeAdmin(["a", "b"]);
+    assert.deepEqual(await createMissingTopics(admin, ["a", "b"]), []);
+    assert.deepEqual(admin.calls, []);
+  });
+
+  test("a failure is fine if the topics exist after all (another service created them)", async () => {
+    // Whatever the error looks like: its message may not even be enumerable.
+    const createError = Object.assign(new Error("Received response with error"), { errors: [{}] });
+    const admin = fakeAdmin([], { createError, createdByOthers: ["a", "b"] });
+    assert.deepEqual(await createMissingTopics(admin, ["a", "b"]), ["a", "b"]);
+  });
+
+  test("a failure is thrown if a topic is still missing", async () => {
+    const createError = new Error("Kafka refused");
+    const admin = fakeAdmin([], { createError, createdByOthers: ["a"] });
+    await assert.rejects(createMissingTopics(admin, ["a", "b"]), /Kafka refused/);
+  });
+
+  test("a failure is thrown if Kafka can't be asked again", async () => {
+    const createError = new Error("connection lost");
+    const admin = fakeAdmin([], { createError });
+    let listed = 0;
+    const flaky = {
+      ...admin,
+      listTopics: async () => {
+        if (++listed > 1) throw new Error("not reachable");
+        return [];
+      },
+    };
+    await assert.rejects(createMissingTopics(flaky, ["a"]), /connection lost/);
   });
 });
