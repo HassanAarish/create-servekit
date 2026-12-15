@@ -7,9 +7,17 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-15
+
 ### Fixed
 
 - Microservices template with Kafka: if the consumer stream ended without an error (for example, after the consumer left its group), the service stopped processing events silently, while its health check still passed. It now exits, as it already did when the stream failed, so Docker or the platform restarts it. The loop is now `consumeKafkaStream()` in `packages/shared/src/kafka.js`, with tests.
+
+## [0.3.1] - 2026-12-08
+
+### Changed
+
+- The npm description and keywords now mention the microservices template, Kafka, and pnpm and Yarn support, so the package can be found by them.
 
 ## [0.3.0] - 2026-12-08
 
@@ -77,7 +85,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, issue forms and a pull request template.
 - A `.env` is created with a random `JWT_SECRET`, dependencies are installed and a git repository is created with a first commit (`--no-install` and `--no-git` turn these off).
 
-[Unreleased]: https://github.com/HassanAarish/create-servekit/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/HassanAarish/create-servekit/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/HassanAarish/create-servekit/compare/v0.3.1...v0.3.2
+[0.3.1]: https://github.com/HassanAarish/create-servekit/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/HassanAarish/create-servekit/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/HassanAarish/create-servekit/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/HassanAarish/create-servekit/compare/v0.1.0...v0.1.1
