@@ -7,6 +7,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Fixed
+
+- Microservices template with Kafka: if the consumer stream ended without an error (for example, after the consumer left its group), the service stopped processing events silently, while its health check still passed. It now exits, as it already did when the stream failed, so Docker or the platform restarts it. The loop is now `consumeKafkaStream()` in `packages/shared/src/kafka.js`, with tests.
+
 ## [0.3.0] - 2026-12-08
 
 ### Added
