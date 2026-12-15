@@ -71,6 +71,18 @@ export function isOlder(a, b) {
   return false;
 }
 
+/**
+ * The warning to show when this Node.js is older than the project needs, or undefined.
+ * The project needs the higher of the template's and the chosen broker's minimum.
+ */
+export function nodeVersionWarning(current, templateMin, broker) {
+  const brokerMin = broker?.minNode && isOlder(templateMin, broker.minNode) ? broker.minNode : undefined;
+  const needed = brokerMin ?? templateMin;
+  if (!isOlder(current, needed)) return undefined;
+  const who = brokerMin ? `With ${broker.label}, the project` : "The generated project";
+  return `${who} needs Node.js ${needed} or newer; you have ${current}.`;
+}
+
 /** Runs a command and collects its output. Never throws. */
 export function run(command, args, cwd, env) {
   return new Promise((resolve) => {
@@ -171,11 +183,6 @@ export async function main(argv, deps = {}) {
   const template = await loadTemplate(templateName);
   const allFeatures = Object.entries(template.features);
 
-  const minNode = template.minNode ?? "22.12";
-  if (isOlder(process.versions.node, minNode)) {
-    p.log.warn(`The generated project needs Node.js ${minNode} or newer; you have ${process.versions.node}.`);
-  }
-
   // 2b. Message broker (microservices)
   let broker;
   const brokers = Object.keys(template.brokers ?? {});
@@ -189,15 +196,16 @@ export async function main(argv, deps = {}) {
     if (!brokers.includes(broker)) {
       throw new Error(`Unknown or unavailable broker "${broker}". Available: ${brokers.join(", ")}`);
     }
-    const brokerMinNode = template.brokers[broker].minNode;
-    if (brokerMinNode && isOlder(process.versions.node, brokerMinNode) && !isOlder(process.versions.node, minNode)) {
-      p.log.warn(
-        `With ${template.brokers[broker].label}, the project needs Node.js ${brokerMinNode} or newer; you have ${process.versions.node}.`,
-      );
-    }
   } else if (args.broker) {
     throw new Error(`The ${templateName} template has no message broker; --broker is for microservices.`);
   }
+
+  const nodeWarning = nodeVersionWarning(
+    process.versions.node,
+    template.minNode ?? "22.12",
+    broker && template.brokers[broker],
+  );
+  if (nodeWarning) p.log.warn(nodeWarning);
 
   // 3. Features
   let features;

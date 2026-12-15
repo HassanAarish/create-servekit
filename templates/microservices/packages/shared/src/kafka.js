@@ -41,15 +41,8 @@ export function createKafkaBroker({
   async function ensureTopics(topics) {
     const admin = new Admin({ clientId: `${service}-admin`, bootstrapBrokers: brokers });
     try {
-      const existing = new Set(await admin.listTopics());
-      const missing = topics.filter((topic) => !existing.has(topic));
-      if (missing.length) {
-        await admin.createTopics({ topics: missing, partitions: PARTITIONS, replicas: 1 }).catch((err) => {
-          // Another service may have created them at the same moment.
-          if (!JSON.stringify(err.errors ?? err.message).includes("TOPIC_ALREADY_EXISTS")) throw err;
-        });
-        logger.info({ topics: missing }, "Created Kafka topics");
-      }
+      const created = await createMissingTopics(admin, topics);
+      if (created.length) logger.info({ topics: created }, "Created Kafka topics");
     } finally {
       await admin.close();
     }
@@ -149,6 +142,27 @@ export function createKafkaBroker({
       await producer?.close().catch(() => {});
     },
   };
+}
+
+/**
+ * Creates those of `topics` that don't exist yet, and returns them. If creating them
+ * fails, it checks again: another service starting at the same moment may have created
+ * them, which is fine. It throws only if some are still missing.
+ */
+export async function createMissingTopics(admin, topics) {
+  const missingFrom = async (wanted) => {
+    const existing = new Set(await admin.listTopics());
+    return wanted.filter((topic) => !existing.has(topic));
+  };
+  const missing = await missingFrom(topics);
+  if (!missing.length) return [];
+  try {
+    await admin.createTopics({ topics: missing, partitions: PARTITIONS, replicas: 1 });
+  } catch (err) {
+    const stillMissing = await missingFrom(missing).catch(() => missing);
+    if (stillMissing.length) throw err;
+  }
+  return missing;
 }
 
 /**

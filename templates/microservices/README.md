@@ -19,7 +19,12 @@ Node.js microservices: an **API gateway**, an **auth** service and an example **
 
 ## Quick start
 
+<!-- @feature broker-rabbitmq -->
 Requires Node.js 22.15+ and Docker.
+<!-- @end -->
+<!-- @feature broker-kafka -->
+Requires Node.js 22.22+ and Docker.
+<!-- @end -->
 
 ```bash
 docker compose up --build       # everything: gateway, services, MongoDB and the broker

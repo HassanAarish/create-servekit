@@ -7,6 +7,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Fixed
+
+- On a Node.js older than both the template's and the broker's minimum (for example 22.12 with `--broker kafka`), the CLI now warns with the higher version (22.22), not only the template's (22.15).
+- The microservices README of a Kafka project now asks for Node.js 22.22+, as its `engines` does, instead of 22.15+.
+- Microservices `scripts/dev.js`: when it's started without a package manager (`node scripts/dev.js`), it now finds the project's one from the `packageManager` field in `package.json` or the lock file, instead of always using npm.
+- Microservices template with Kafka: when creating the topics fails because another service created them at the same moment, the service no longer depends on the error's exact shape to notice. It lists the topics again and carries on if they all exist, instead of logging "Kafka unavailable; retrying". The logic is now `createMissingTopics()` in `packages/shared/src/kafka.js`, with tests.
+
 ## [0.3.2] - 2026-12-15
 
 ### Fixed
