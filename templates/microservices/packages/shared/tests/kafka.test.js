@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { pino } from "pino";
-import { deadLetterTopic, handleKafkaMessage } from "../src/kafka.js";
+import { consumeKafkaStream, deadLetterTopic, handleKafkaMessage } from "../src/kafka.js";
 
 const logger = pino({ level: "silent" });
 
@@ -127,5 +127,67 @@ describe("handleKafkaMessage", () => {
       /Kafka unavailable/,
     );
     assert.ok(!log.includes("commit"));
+  });
+});
+
+describe("consumeKafkaStream", () => {
+  /** A stream that yields `messages`, then ends, or throws `error` if given. */
+  async function* fakeStream(messages, error) {
+    for (const message of messages) yield message;
+    if (error) throw error;
+  }
+
+  const consume = ({ messages = [], error, closing = false, handle = async () => {} }) => {
+    const exits = [];
+    const result = consumeKafkaStream({
+      stream: fakeStream(messages, error),
+      handle,
+      isClosing: () => closing,
+      logger,
+      exit: (code) => exits.push(code),
+    });
+    return result.then((outcome) => ({ outcome, exits }));
+  };
+
+  test("handles messages one at a time, in order", async () => {
+    const handled = [];
+    await consume({
+      messages: ["a", "b", "c"],
+      closing: true,
+      handle: async (message) => {
+        handled.push(`start ${message}`);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        handled.push(`end ${message}`);
+      },
+    });
+    assert.deepEqual(handled, ["start a", "end a", "start b", "end b", "start c", "end c"]);
+  });
+
+  test("a stream that ends while the service is running exits, so it restarts", async () => {
+    const { outcome, exits } = await consume({ messages: ["a"] });
+    assert.equal(outcome, "exited");
+    assert.deepEqual(exits, [1]);
+  });
+
+  test("a stream that fails while the service is running exits, so it restarts", async () => {
+    const { outcome, exits } = await consume({ error: new Error("group coordinator lost") });
+    assert.equal(outcome, "exited");
+    assert.deepEqual(exits, [1]);
+  });
+
+  test("a handler error (e.g. a failed commit) exits too", async () => {
+    const { outcome, exits } = await consume({
+      messages: ["a"],
+      handle: async () => {
+        throw new Error("rebalance in progress");
+      },
+    });
+    assert.equal(outcome, "exited");
+    assert.deepEqual(exits, [1]);
+  });
+
+  test("ending or failing during shutdown doesn't exit", async () => {
+    assert.deepEqual(await consume({ closing: true }), { outcome: "closed", exits: [] });
+    assert.deepEqual(await consume({ closing: true, error: new Error("closed") }), { outcome: "closed", exits: [] });
   });
 });

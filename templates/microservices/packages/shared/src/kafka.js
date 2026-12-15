@@ -104,10 +104,10 @@ export function createKafkaBroker({
           heartbeatInterval: 500,
         });
         stream.on("error", (err) => logger.error({ err }, "Kafka consumer error"));
-        // One message at a time, so offsets are committed in order.
-        (async () => {
-          for await (const message of stream) {
-            await handleKafkaMessage({
+        void consumeKafkaStream({
+          stream,
+          handle: (message) =>
+            handleKafkaMessage({
               message,
               handler: subscriptions.get(message.topic),
               producer,
@@ -115,15 +115,9 @@ export function createKafkaBroker({
               maxAttempts,
               retryDelayMs,
               logger,
-            });
-          }
-        })().catch((err) => {
-          if (closing) return;
-          // The current message wasn't committed, so Kafka delivers it again after a restart.
-          // Exiting (Docker or the platform restarts the service) is safer than carrying on
-          // without a consumer while the health check says everything is fine.
-          logger.fatal({ err }, "Kafka consumer stopped; exiting so the service restarts");
-          process.exit(1);
+            }),
+          isClosing: () => closing,
+          logger,
         });
       }
       logger.info({ subscriptions: [...subscriptions.keys()] }, "Kafka ready");
@@ -155,6 +149,31 @@ export function createKafkaBroker({
       await producer?.close().catch(() => {});
     },
   };
+}
+
+/**
+ * Reads the consumer stream one message at a time, so offsets are committed in order.
+ *
+ * If it stops while the service isn't shutting down, whether with an error or by simply
+ * ending, the process exits so Docker or the platform restarts it. Carrying on would leave
+ * the service running without a consumer while its health check still passes. The message
+ * being handled wasn't committed, so Kafka delivers it again after the restart.
+ */
+export async function consumeKafkaStream({ stream, handle, isClosing, logger, exit = (code) => process.exit(code) }) {
+  try {
+    for await (const message of stream) {
+      await handle(message);
+    }
+  } catch (err) {
+    if (isClosing()) return "closed";
+    logger.fatal({ err }, "Kafka consumer stopped; exiting so the service restarts");
+    exit(1);
+    return "exited";
+  }
+  if (isClosing()) return "closed";
+  logger.fatal("Kafka consumer stream ended unexpectedly; exiting so the service restarts");
+  exit(1);
+  return "exited";
 }
 
 const header = (message, name) => {
