@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-15
+
 ### Fixed
 
 - On a Node.js older than both the template's and the broker's minimum (for example 22.12 with `--broker kafka`), the CLI now warns with the higher version (22.22), not only the template's (22.15).
@@ -92,7 +94,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, issue forms and a pull request template.
 - A `.env` is created with a random `JWT_SECRET`, dependencies are installed and a git repository is created with a first commit (`--no-install` and `--no-git` turn these off).
 
-[Unreleased]: https://github.com/HassanAarish/create-servekit/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/HassanAarish/create-servekit/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/HassanAarish/create-servekit/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/HassanAarish/create-servekit/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/HassanAarish/create-servekit/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/HassanAarish/create-servekit/compare/v0.2.0...v0.3.0
