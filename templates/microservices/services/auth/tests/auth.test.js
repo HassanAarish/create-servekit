@@ -14,9 +14,13 @@ import {
 import { createApp } from "../src/app.js";
 import { authEnv } from "../src/env.js";
 
+// The MongoDB server the tests run. Pinned: 8.3+ (mongodb-memory-server 12's default) does not start on
+// Windows 10. Raise it on purpose, not through a dependency update (see the README).
+const MONGODB_VERSION = "8.2.11";
+
 let mongo, broker, api;
 before(async () => {
-  mongo = await MongoMemoryServer.create();
+  mongo = await MongoMemoryServer.create({ binary: { version: MONGODB_VERSION } });
   const env = loadEnv(authEnv, {
     NODE_ENV: "test",
     AUTH_MONGO_URI: mongo.getUri("auth-test"),

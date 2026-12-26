@@ -9,12 +9,16 @@ import { User } from "../src/models/user.model.js";
 import { signToken } from "../src/utils/token.js";
 // @end
 
+// The MongoDB server the tests run. Pinned: 8.3+ (mongodb-memory-server 12's default) does not start on
+// Windows 10. Raise it on purpose, not through a dependency update (see the README).
+const MONGODB_VERSION = "8.2.11";
+
 /**
  * Starts an in-memory MongoDB (downloaded once, then cached) and the app.
  * Call in before(); call the returned stop() in after().
  */
 export async function startTestApp() {
-  const mongo = await MongoMemoryServer.create();
+  const mongo = await MongoMemoryServer.create({ binary: { version: MONGODB_VERSION } });
   await connectDB(mongo.getUri("test"));
   await mongoose.syncIndexes(); // unique indexes exist before tests rely on them
   const app = createApp();

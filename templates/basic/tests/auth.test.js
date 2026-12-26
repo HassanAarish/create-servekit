@@ -110,4 +110,30 @@ describe("protected routes", () => {
     assert.equal((await t.api().get("/api/v1/auth/me").set(bearer(token))).body.data.code, "TOKEN_REVOKED");
     assert.equal((await t.api().get("/api/v1/auth/me").set(bearer(res.body.data.token))).status, 200);
   });
+
+  test("guessing the current password is rate-limited per user, with the usual error shape", async () => {
+    const { token } = await createUser();
+    const attempt = () =>
+      t
+        .api()
+        .post("/api/v1/auth/change-password")
+        .set(bearer(token))
+        .send({ currentPassword: "wrong-guess", newPassword: "a-brand-new-password" });
+
+    for (let i = 0; i < 5; i += 1) assert.equal((await attempt()).body.data.code, "WRONG_PASSWORD");
+
+    const blocked = await attempt();
+    assert.equal(blocked.status, 429);
+    assert.equal(blocked.body.success, false);
+    assert.equal(blocked.body.data.code, "TOO_MANY_REQUESTS");
+
+    // Counted per user: someone else can still change their password.
+    const other = await createUser();
+    const ok = await t
+      .api()
+      .post("/api/v1/auth/change-password")
+      .set(bearer(other.token))
+      .send({ currentPassword: other.password, newPassword: "a-brand-new-password" });
+    assert.equal(ok.status, 200);
+  });
 });

@@ -60,7 +60,11 @@ npm run dev                     # all services, restarting on changes, with labe
 ```bash
 npm test                        # every service's tests: no MongoDB or broker needed
 ```
+
+The auth and notes tests run MongoDB 8.2.11 in memory (downloaded on the first run, then cached). The version is pinned at the top of their test files because MongoDB 8.3+, the default of `mongodb-memory-server` 12, doesn't start on Windows 10. Raise it on purpose rather than through a dependency update.
 <!-- @end -->
+
+`npm run infra` publishes MongoDB and the broker on `127.0.0.1` only. They have no passwords here, so keep it that way (or add authentication) before running Compose on a server.
 
 ## How it fits together
 

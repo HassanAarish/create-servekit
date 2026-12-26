@@ -6,7 +6,7 @@
   "type": "module",
   "exports": "./src/index.js",
   "scripts": {
-    "test": "NODE_ENV=test node --test --test-concurrency=1 \"tests/**/*.test.js\""
+    "test": "node --test --test-concurrency=1 \"tests/**/*.test.js\""
   },
   "dependencies": {
     "@platformatic/kafka": "^2.20.0",

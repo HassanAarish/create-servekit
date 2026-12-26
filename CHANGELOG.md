@@ -7,6 +7,22 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Security
+
+- Docker Compose no longer publishes MongoDB (and, in the microservices template, RabbitMQ and Kafka) on every network interface. They had no password, and Docker's published ports bypass host firewalls such as ufw, so `docker compose up` on a server exposed the database. They're now bound to `127.0.0.1`, which keeps `npm run dev` against the Compose database working. ([#14](https://github.com/HassanAarish/create-servekit/issues/14))
+- Basic template with auth: `POST /auth/change-password` is now rate-limited, 5 attempts per 15 minutes per user (counted by user, after login, so switching IPs doesn't reset it). Before, someone holding a stolen token could guess the current password as fast as bcrypt allowed. ([#15](https://github.com/HassanAarish/create-servekit/issues/15))
+
+### Fixed
+
+- Generated `npm test` failed on Windows with `'NODE_ENV' is not recognized`: the test scripts no longer use the POSIX `NODE_ENV=test` prefix. The tests already set it themselves. CI now also generates a project of each template on Windows and runs its tests. ([#13](https://github.com/HassanAarish/create-servekit/issues/13))
+- Generated tests failed on Windows 10 with `mongodb-memory-server` 12, whose default MongoDB 8.3 binary doesn't start there. The tests now pin MongoDB 8.2.11, and the README says where and why. ([#19](https://github.com/HassanAarish/create-servekit/issues/19))
+- Basic template: route files in subfolders of `src/routes` were silently never mounted. They're now mounted with the folder in the path: `src/routes/admin/users.routes.js` → `/api/v1/admin/users`. ([#18](https://github.com/HassanAarish/create-servekit/issues/18))
+
+### Changed
+
+- Basic template: a rate-limited request now gets a `429` in the API's usual error shape (`code: "TOO_MANY_REQUESTS"`) instead of express-rate-limit's plain-text answer. (Part of [#17](https://github.com/HassanAarish/create-servekit/issues/17).)
+- Templates: Helmet 9 and `mongodb-memory-server` 12.
+
 ## [0.3.3] - 2026-12-15
 
 ### Fixed

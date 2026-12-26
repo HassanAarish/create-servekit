@@ -15,9 +15,13 @@ import { createApp } from "../src/app.js";
 import { notesEnv } from "../src/env.js";
 import { Note } from "../src/note.model.js";
 
+// The MongoDB server the tests run. Pinned: 8.3+ (mongodb-memory-server 12's default) does not start on
+// Windows 10. Raise it on purpose, not through a dependency update (see the README).
+const MONGODB_VERSION = "8.2.11";
+
 let mongo, broker, api;
 before(async () => {
-  mongo = await MongoMemoryServer.create();
+  mongo = await MongoMemoryServer.create({ binary: { version: MONGODB_VERSION } });
   const env = loadEnv(notesEnv, {
     NODE_ENV: "test",
     NOTES_MONGO_URI: mongo.getUri("notes-test"),

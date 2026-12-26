@@ -70,7 +70,7 @@ src/
   server.js        starts the server: connects MongoDB, graceful shutdown
   app.js           builds the Express app
   config/          env (validated), db, logger
-  routes/          *.routes.js files, mounted automatically by file name
+  routes/          *.routes.js files, mounted automatically by path (subfolders too)
   controllers/     HTTP in, HTTP out
   services/        business logic, no req/res
   models/          Mongoose models
@@ -83,7 +83,7 @@ src/
 1. **Model:** `src/models/post.model.js`
 2. **Service:** `src/services/post.service.js`: the logic, throwing `ApiError` for expected failures, e.g. `throw ApiError.notFound("Post not found.")`
 3. **Controller:** `src/controllers/post.controller.js`: calls the service and responds with `send(res, { data })`
-4. **Routes:** `src/routes/posts.routes.js`: mounted at `/api/v1/posts` automatically
+4. **Routes:** `src/routes/posts.routes.js`: mounted at `/api/v1/posts` automatically. Subfolders become part of the path: `src/routes/admin/users.routes.js` is mounted at `/api/v1/admin/users`.
 
 ```js
 const router = Router();
@@ -98,6 +98,8 @@ To require login, add `router.use(requireAuth)`; to limit a route to admins, add
 <!-- @feature tests -->
 
 5. **Test:** `tests/posts.test.js`, using `startTestApp()` from `tests/helpers.js`.
+
+The tests run MongoDB 8.2.11 in memory (downloaded on the first run, then cached). The version is pinned in `tests/helpers.js` because MongoDB 8.3+, the default of `mongodb-memory-server` 12, doesn't start on Windows 10. Raise it on purpose rather than through a dependency update.
 <!-- @end -->
 
 No try/catch needed: Express 5 sends errors thrown in async handlers to the error middleware.
@@ -107,13 +109,13 @@ No try/catch needed: Express 5 sends errors thrown in async handlers to the erro
 - **Config:** every environment variable is validated at startup, with one message listing all problems.
 - **Errors:** `ApiError` for expected failures; Mongoose, duplicate-key and bad JSON errors become proper 4xx responses; unexpected errors are logged in full and hidden in production.
 <!-- @feature auth -->
-- **Auth:** bcrypt password hashing, JWT, role checks, rate-limited login and signup, the same answer for wrong passwords and unknown emails, sign-out of other sessions on password change.
+- **Auth:** bcrypt password hashing, JWT, role checks, rate-limited login and signup (per IP) and password change (per user), the same answer for wrong passwords and unknown emails, sign-out of other sessions on password change. A rate-limited request gets a `429` with the usual error shape (`code: "TOO_MANY_REQUESTS"`).
 <!-- @end -->
 - **Security:** Helmet headers, CORS allow-list, body size limits, `trust proxy` setting.
 - **Logging:** pino JSON logs (pretty in development), a request ID per request (`X-Request-Id`), secrets redacted.
 - **Operations:** health check with database status, graceful shutdown, crash handlers, GitHub Actions CI.
 <!-- @feature docker -->
-- **Docker:** a Dockerfile with a health check, and Docker Compose with MongoDB.
+- **Docker:** a Dockerfile with a health check, and Docker Compose with MongoDB. MongoDB has no password and is published on `127.0.0.1` only, so it isn't reachable from other machines; keep it that way (or add authentication) before running Compose on a server.
 <!-- @end -->
 
 ## Environment variables

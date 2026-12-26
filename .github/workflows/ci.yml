@@ -45,6 +45,28 @@ jobs:
       # pnpm and yarn come from Corepack inside the tests
       - run: npm run test:e2e
 
+  windows:
+    # npm runs package scripts through cmd.exe here, so POSIX-only syntax in a generated script
+    # (such as a `VAR=value command` prefix) fails on this job rather than on users' machines.
+    name: Generated ${{ matrix.template }} project passes its tests on Windows
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        template: [basic, microservices]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Generate a ${{ matrix.template }} project (installs its dependencies)
+        run: node bin/create-servekit.js "${{ runner.temp }}/app" --yes --no-git --template ${{ matrix.template }} --package-manager npm
+      - name: Run its tests
+        working-directory: ${{ runner.temp }}/app
+        run: npm test
+
   docker:
     name: Generated project runs in Docker (${{ matrix.pm }})
     runs-on: ubuntu-latest

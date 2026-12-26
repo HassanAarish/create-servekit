@@ -82,8 +82,11 @@ services:
   # In production, give each service its own server (or cluster) when it needs one.
   mongo:
     image: mongo:8
+    # Only this machine can reach MongoDB and the message broker (for npm run dev); the services
+    # reach them by name inside Compose. Without 127.0.0.1 a published port binds every interface,
+    # Docker bypasses host firewalls such as ufw, and neither has a password set here.
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongo-data:/data/db
     healthcheck:
@@ -97,8 +100,8 @@ services:
   rabbitmq:
     image: rabbitmq:4-management
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
@@ -115,7 +118,7 @@ services:
   kafka:
     image: apache/kafka:4.2.2
     ports:
-      - "9094:9094"
+      - "127.0.0.1:9094:9094"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
