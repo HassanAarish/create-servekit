@@ -17,8 +17,11 @@ services:
 
   mongo:
     image: mongo:8
+    # Only this machine can reach MongoDB (for npm run dev); the API uses mongo:27017 inside Compose.
+    # Never publish it as "27017:27017": that binds every interface, Docker bypasses host firewalls
+    # such as ufw, and this database has no password.
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongo-data:/data/db
     healthcheck:
