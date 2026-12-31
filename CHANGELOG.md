@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-31
+
 ### Changed
 
 - Route files only wire routes together: validation schemas and rate limiters now live in their own files, and every limiter is made with one factory, `createRateLimiter`, so they all send the same headers and the same `429`. ([#17](https://github.com/HassanAarish/create-servekit/issues/17))
@@ -122,7 +124,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, issue forms and a pull request template.
 - A `.env` is created with a random `JWT_SECRET`, dependencies are installed and a git repository is created with a first commit (`--no-install` and `--no-git` turn these off).
 
-[Unreleased]: https://github.com/HassanAarish/create-servekit/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/HassanAarish/create-servekit/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/HassanAarish/create-servekit/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/HassanAarish/create-servekit/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/HassanAarish/create-servekit/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/HassanAarish/create-servekit/compare/v0.3.1...v0.3.2
