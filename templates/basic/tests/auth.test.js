@@ -126,6 +126,8 @@ describe("protected routes", () => {
     assert.equal(blocked.status, 429);
     assert.equal(blocked.body.success, false);
     assert.equal(blocked.body.data.code, "TOO_MANY_REQUESTS");
+    assert.ok(blocked.body.requestId);
+    assert.ok(blocked.headers["ratelimit-policy"], "standard RateLimit headers are sent");
 
     // Counted per user: someone else can still change their password.
     const other = await createUser();

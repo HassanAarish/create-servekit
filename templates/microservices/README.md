@@ -121,6 +121,8 @@ Dockerfile            builds any service: --build-arg SERVICE=<name>
 4. Add it to `docker-compose.yml` (copy the `notes` block) and copy its `package.json` in the `Dockerfile`.
 5. To publish or react to events, add them to `packages/shared/src/events.js`, then use `broker.publish(...)` or `broker.subscribe(...)`.
 
+Inside a service, `src/routes.js` only wires routes together: the zod schemas go in `src/validations.js`, and rate limiters in `src/limiters.js`, made with `createRateLimiter` from the shared package (see `services/auth`). Every limiter then sends the same headers, and a blocked request gets a `429` with `code: "TOO_MANY_REQUESTS"`, in the same shape as other errors.
+
 ## API
 
 Through the gateway, on port 3000. Every response has the same shape: `{ success, message, data }`, and errors include a stable `data.code`.

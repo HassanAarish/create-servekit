@@ -7,6 +7,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+
+- Route files only wire routes together: validation schemas and rate limiters now live in their own files, and every limiter is made with one factory, `createRateLimiter`, so they all send the same headers and the same `429`. ([#17](https://github.com/HassanAarish/create-servekit/issues/17))
+  - Basic template: schemas in `src/validations/` (`<feature>.validations.js`, shared pieces in `common.validations.js`), limiters in `src/middlewares/rateLimiters/` (`<feature>.limiters.js`). The README's "Adding a feature" steps include both.
+  - Microservices template: `createRateLimiter` is in the shared package; each service keeps its schemas in `src/validations.js` and its limiters in `src/limiters.js`.
+
+### Fixed
+
+- Microservices template: a request blocked by the gateway's or the auth service's rate limit got express-rate-limit's plain-text `429`. It now gets the usual error shape with `code: "TOO_MANY_REQUESTS"`, as the basic template does since 0.3.4. ([#17](https://github.com/HassanAarish/create-servekit/issues/17))
+
 ## [0.3.4] - 2026-12-31
 
 ### Security

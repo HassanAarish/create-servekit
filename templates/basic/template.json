@@ -14,6 +14,8 @@
         "src/middlewares/auth.js",
         "src/services/auth.service.js",
         "src/controllers/auth.controller.js",
+        "src/validations/auth.validations.js",
+        "src/middlewares/rateLimiters/",
         "src/routes/auth.routes.js",
         "tests/auth.test.js"
       ],

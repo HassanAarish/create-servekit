@@ -50,6 +50,10 @@ for (const features of combos) {
     test("files, dependencies and scripts match the features", () => {
       const has = (f) => files.includes(f);
       assert.equal(has("src/routes/auth.routes.js"), features.includes("auth"));
+      assert.equal(has("src/validations/auth.validations.js"), features.includes("auth"));
+      assert.equal(has("src/middlewares/rateLimiters/createRateLimiter.js"), features.includes("auth"));
+      assert.ok(has("src/validations/common.validations.js"), "shared schema pieces come with every project");
+      assert.equal("express-rate-limit" in pkg.dependencies, features.includes("auth"));
       assert.equal(has("Dockerfile"), features.includes("docker"));
       assert.equal(has("tests/helpers.js"), features.includes("tests"));
       assert.equal(has("tests/auth.test.js"), features.includes("auth") && features.includes("tests"));

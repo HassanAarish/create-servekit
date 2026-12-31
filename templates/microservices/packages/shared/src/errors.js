@@ -28,6 +28,9 @@ export class ApiError extends Error {
   static conflict(message, options) {
     return new ApiError(409, message, { code: "CONFLICT", ...options });
   }
+  static tooManyRequests(message = "Too many attempts. Try again later.", options) {
+    return new ApiError(429, message, { code: "TOO_MANY_REQUESTS", ...options });
+  }
 }
 
 /** Sends a response in the standard shape: { success, message, data }. */
