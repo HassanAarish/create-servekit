@@ -70,11 +70,12 @@ src/
   server.js        starts the server: connects MongoDB, graceful shutdown
   app.js           builds the Express app
   config/          env (validated), db, logger
-  routes/          *.routes.js files, mounted automatically by path (subfolders too)
+  routes/          *.routes.js files, mounted automatically by path (subfolders too); wiring only
+  validations/     zod schemas, one <feature>.validations.js per area, shared pieces in common.validations.js
   controllers/     HTTP in, HTTP out
   services/        business logic, no req/res
   models/          Mongoose models
-  middlewares/     validation and error handling (and auth, if included)
+  middlewares/     validation and error handling (and auth and rateLimiters/, if auth is included)
   utils/           ApiError, response helper
 ```
 
@@ -83,21 +84,37 @@ src/
 1. **Model:** `src/models/post.model.js`
 2. **Service:** `src/services/post.service.js`: the logic, throwing `ApiError` for expected failures, e.g. `throw ApiError.notFound("Post not found.")`
 3. **Controller:** `src/controllers/post.controller.js`: calls the service and responds with `send(res, { data })`
-4. **Routes:** `src/routes/posts.routes.js`: mounted at `/api/v1/posts` automatically. Subfolders become part of the path: `src/routes/admin/users.routes.js` is mounted at `/api/v1/admin/users`.
+4. **Validation:** `src/validations/post.validations.js`: the zod schemas, built from the shared pieces in `common.validations.js`
+
+```js
+export const createPostSchema = z.object({ title: z.string().trim().min(1).max(200), body: z.string().max(10_000) });
+export const postIdSchema = z.object({ id: objectId });
+```
+
+5. **Routes:** `src/routes/posts.routes.js`: mounted at `/api/v1/posts` automatically. Subfolders become part of the path: `src/routes/admin/users.routes.js` is mounted at `/api/v1/admin/users`. Keep route files to wiring; schemas and limiters live in their own files.
 
 ```js
 const router = Router();
 router.get("/", posts.list);
+router.get("/:id", validate(postIdSchema, "params"), posts.get);
 router.post("/", validate(createPostSchema), posts.create);
 export default router;
 ```
 <!-- @feature auth -->
 
 To require login, add `router.use(requireAuth)`; to limit a route to admins, add `requireRole("admin")` (both from `src/middlewares/auth.js`).
+
+To rate-limit a route, add `src/middlewares/rateLimiters/post.limiters.js` and make each limiter with `createRateLimiter`, so every limiter sends the same headers and answers `429` in the usual error shape:
+
+```js
+export const createPostLimiter = createRateLimiter({ windowMs: MINUTE, limit: 10, per: "user" });
+```
+
+`per: "user"` counts per account and goes after `requireAuth`; the default counts per IP.
 <!-- @end -->
 <!-- @feature tests -->
 
-5. **Test:** `tests/posts.test.js`, using `startTestApp()` from `tests/helpers.js`.
+6. **Test:** `tests/posts.test.js`, using `startTestApp()` from `tests/helpers.js`.
 
 The tests run MongoDB 8.2.11 in memory (downloaded on the first run, then cached). The version is pinned in `tests/helpers.js` because MongoDB 8.3+, the default of `mongodb-memory-server` 12, doesn't start on Windows 10. Raise it on purpose rather than through a dependency update.
 <!-- @end -->

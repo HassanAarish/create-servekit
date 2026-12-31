@@ -1,13 +1,8 @@
 import { Router } from "express";
 import mongoose from "mongoose";
-import { z } from "zod";
 import { ApiError, requireUser, send, validate } from "@microservices-backend/shared";
 import { Note } from "./note.model.js";
-
-const noteSchema = z.object({
-  title: z.string().trim().min(1, "Title is required.").max(200),
-  body: z.string().max(10_000).default(""),
-});
+import { noteSchema } from "./validations.js";
 
 /** Finds a note that belongs to the user, or 404 (other people's notes look the same as missing ones). */
 async function findOwnNote(req) {

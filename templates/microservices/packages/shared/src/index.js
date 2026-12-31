@@ -13,4 +13,5 @@ export { baseEnv, csv, loadEnv, loadEnvOrExit, required } from "./env.js";
 export { ApiError, errorHandler, notFound, send, validate } from "./errors.js";
 export { EVENTS } from "./events.js";
 export { createHttpLogger, createLogger } from "./logger.js";
+export { createRateLimiter, MINUTE } from "./rate-limit.js";
 export { createServiceApp, runService } from "./service.js";

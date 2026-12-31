@@ -1,9 +1,16 @@
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
-import { rateLimit } from "express-rate-limit";
 import { createProxyMiddleware } from "http-proxy-middleware";
-import { ApiError, createHttpLogger, errorHandler, notFound, send } from "@microservices-backend/shared";
+import {
+  ApiError,
+  createHttpLogger,
+  createRateLimiter,
+  errorHandler,
+  MINUTE,
+  notFound,
+  send,
+} from "@microservices-backend/shared";
 import { authenticate } from "./authenticate.js";
 import { routesFor } from "./services.js";
 
@@ -29,9 +36,8 @@ export function createApp({ env, logger }) {
       },
     }),
   );
-  app.use(
-    rateLimit({ windowMs: 60_000, limit: env.isTest ? 10_000 : 300, standardHeaders: "draft-8", legacyHeaders: false }),
-  );
+  // 300 requests a minute per client across the whole API; a blocked request gets the usual 429 shape.
+  app.use(createRateLimiter({ env, windowMs: MINUTE, limit: 300 }));
 
   const routes = routesFor(env);
 
